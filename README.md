@@ -172,6 +172,7 @@ Ergebnis: `android/app/build/outputs/apk/release/app-release.apk`.
 ### Aufs Handy bringen
 
 APK aus dem Release herunterladen und öffnen; beim ersten Mal fragt Android nach
-der Erlaubnis "Unbekannte Apps installieren". Danach in der App die
-Server-Adresse eintragen (z.B. `http://192.168.1.20:3000` im Heimnetz oder die
-HTTPS-Adresse hinter deinem Reverse Proxy).
+der Erlaubnis "Unbekannte Apps installieren". Danach verbindet
+sich die App mit der Adresse aus `SERVER` in `android/app/build.gradle.kts`. Eine
+andere lässt sich im Menü ⋮ eintragen (z.B. `http://192.168.1.20:3000` im Heimnetz
+oder die HTTPS-Adresse hinter deinem Reverse Proxy).

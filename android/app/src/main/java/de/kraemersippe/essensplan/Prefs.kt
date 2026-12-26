@@ -9,7 +9,7 @@ object Prefs {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun serverUrl(ctx: Context): String? = prefs(ctx).getString(KEY_URL, null)
+    fun serverUrl(ctx: Context): String? = prefs(ctx).getString(KEY_URL, null) ?: BuildConfig.SERVER
 
     fun setServerUrl(ctx: Context, url: String) {
         prefs(ctx).edit().putString(KEY_URL, url).apply()

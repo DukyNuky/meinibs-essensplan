@@ -23,6 +23,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
 
+        // Gilt, bis im Menue eine andere Adresse eingetragen wird
+        buildConfigField("String", "SERVER", "\"http://192.168.29.105:8003\"")
         // Quelle fuer die In-App-Updates
         buildConfigField("String", "UPDATE_REPO", "\"DukyNuky/meinibs-essensplan\"")
     }
