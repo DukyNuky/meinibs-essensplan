@@ -77,6 +77,7 @@ async function api(path, method = 'GET', body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
+  if (res.status === 401) loadParent(); // z.B. PIN woanders geändert
   if (!res.ok || data?.ok === false) throw new Error(data?.message || `HTTP ${res.status}`);
   return data;
 }
@@ -479,14 +480,108 @@ function askWhy(meal, rating, done) {
 }
 
 // --- Tabs ---
-document.querySelectorAll('.tab-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    if (btn.dataset.tab === 'stats') loadStats();
-  });
+function showTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
+  pinForm.hidden = true;
+  if (name === 'stats') loadStats();
+}
+document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => showTab(btn.dataset.tab));
+});
+
+// --- Elternbereich ---
+const parentTab = document.getElementById('parentTab');
+const parentLock = document.getElementById('parentLock');
+const pinForm = document.getElementById('pinForm');
+const pinInput = document.getElementById('pinInput');
+const pinStatus = document.getElementById('pinStatus');
+
+/** Eltern sehen ihren Tab, alle anderen nur das Schloss für die PIN. */
+async function loadParent() {
+  let state;
+  try {
+    state = await api('/parent');
+  } catch {
+    return; // ohne Verbindung nichts umschalten
+  }
+  parentTab.hidden = !state.parent;
+  parentLock.hidden = state.parent;
+  if (state.parent) renderParent(state);
+  else if (parentTab.classList.contains('active')) showTab('week');
+}
+
+function renderParent({ pinSet, model, byDevice, devices }) {
+  document.getElementById('parentInfo').textContent = pinSet
+    ? 'Offen auf diesen Handys, überall sonst mit PIN:'
+    : '⚠️ Noch keine PIN gesetzt, deshalb sieht jeder diesen Bereich. Ohne PIN offen sind danach nur diese Handys:';
+  const list = document.getElementById('parentDevices');
+  list.innerHTML = '';
+  if (!devices.length) list.appendChild(el('li', 'muted', 'Noch kein Handy eingetragen'));
+  for (const d of devices) {
+    const li = el('li');
+    const remove = el('button', 'link-btn', 'Entfernen');
+    remove.type = 'button';
+    remove.addEventListener('click', () => saveDevices(devices.filter((x) => x !== d)));
+    li.append(el('span', '', d.name === d.model ? d.model : `${d.name} (${d.model})`), remove);
+    list.appendChild(li);
+  }
+  const add = document.getElementById('parentAddDevice');
+  add.hidden = !model || byDevice;
+  add.textContent = `Dieses Handy (${model}) eintragen`;
+  add.onclick = () => saveDevices([...devices, { model }]);
+  document.getElementById('parentLogout').hidden = !pinSet || byDevice;
+}
+
+async function saveDevices(devices) {
+  try {
+    await api('/parent/devices', 'PUT', { devices });
+  } catch (err) {
+    toast(`⚠️ Nicht gespeichert: ${err.message}`);
+  }
+  loadParent();
+}
+
+parentLock.addEventListener('click', () => {
+  pinForm.hidden = !pinForm.hidden;
+  pinStatus.textContent = '';
+  pinInput.value = '';
+  if (!pinForm.hidden) pinInput.focus();
+});
+
+pinForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    await api('/parent/login', 'POST', { pin: pinInput.value });
+    await loadParent();
+    showTab('stats');
+  } catch (err) {
+    pinStatus.textContent = `⚠️ ${err.message}`;
+    pinInput.value = '';
+    pinInput.focus();
+  }
+});
+
+document.getElementById('newPinForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = document.getElementById('newPin');
+  try {
+    await api('/parent/pin', 'PUT', { pin: input.value });
+    input.value = '';
+    toast('✅ PIN gespeichert');
+    loadParent();
+  } catch (err) {
+    toast(`⚠️ ${err.message}`);
+  }
+});
+
+document.getElementById('parentLogout').addEventListener('click', async () => {
+  try {
+    await api('/parent/logout', 'POST');
+    loadParent();
+  } catch (err) {
+    toast(`⚠️ ${err.message}`);
+  }
 });
 
 // --- Statistik ---
@@ -740,6 +835,6 @@ document.addEventListener('visibilitychange', () => {
   loadOpen();
 });
 
+loadParent();
 loadOpen();
 loadWeek();
-fetch('/api/sync/last').then((r) => r.json()).then(renderLastSync);

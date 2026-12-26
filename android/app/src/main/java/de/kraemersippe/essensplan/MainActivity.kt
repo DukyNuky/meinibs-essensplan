@@ -3,6 +3,7 @@ package de.kraemersippe.essensplan
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebResourceError
@@ -86,6 +87,9 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             useWideViewPort = true
             setSupportMultipleWindows(false)
+            // Daran erkennt der Server die Elternhandys. Der WebView selbst nennt das
+            // Modell in neueren Fassungen nicht mehr.
+            userAgentString = "$userAgentString Essensplan/${BuildConfig.VERSION_NAME} (${Build.MODEL})"
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

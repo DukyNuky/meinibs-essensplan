@@ -11,11 +11,21 @@
     <h1><span class="mascot">🦉</span> Essensplan</h1>
     <nav class="tabs">
       <button class="tab-btn active" data-tab="week">🍽️ Wochenplan</button>
-      <button class="tab-btn" data-tab="stats">📊 Für Eltern</button>
+      <button id="parentTab" class="tab-btn" data-tab="stats" hidden>📊 Für Eltern</button>
+      <button id="parentLock" class="tab-btn" type="button" aria-label="Elternbereich öffnen" hidden>🔒</button>
     </nav>
   </header>
 
   <main>
+    <form id="pinForm" class="sync-card pin-form" hidden>
+      <label class="schedule-title" for="pinInput">🔒 PIN für den Elternbereich</label>
+      <div class="schedule-row">
+        <input id="pinInput" type="password" inputmode="numeric" maxlength="8" autocomplete="off" />
+        <button type="submit">Öffnen</button>
+      </div>
+      <div id="pinStatus" class="muted" role="status" aria-live="polite"></div>
+    </form>
+
     <section id="tab-week" class="tab-panel active">
       <div id="openPanel" class="open-panel" hidden></div>
       <div id="rewardBar" class="reward-bar" hidden></div>
@@ -104,6 +114,18 @@
       <div class="stats-block">
         <h2>💔 Unbeliebtestes Essen</h2>
         <ul id="mostDisliked" class="dish-list"></ul>
+      </div>
+
+      <div class="sync-card">
+        <div class="schedule-title">🔒 Elternbereich</div>
+        <div id="parentInfo" class="muted"></div>
+        <ul id="parentDevices" class="dish-list"></ul>
+        <button id="parentAddDevice" class="link-btn" type="button" hidden></button>
+        <form id="newPinForm" class="schedule-row pin-row">
+          <input id="newPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="Neue PIN, 4 bis 8 Ziffern" placeholder="Neue PIN" />
+          <button type="submit">PIN speichern</button>
+        </form>
+        <button id="parentLogout" class="link-btn" type="button" hidden>Auf diesem Gerät wieder sperren</button>
       </div>
 
       <div id="lastSync" class="muted last-sync"></div>

@@ -5,6 +5,7 @@ const db = require('./db');
 const { normalizeDishName } = require('./normalize');
 const insights = require('./insights');
 const absences = require('./absences');
+const parents = require('./parents');
 const { splitDish, groupsOf } = require('./ingredients');
 const { runSync, ensureFresh } = require('./sync');
 const scheduler = require('./scheduler');
@@ -19,6 +20,42 @@ const router = express.Router();
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
 router.get('/health', (req, res) => res.json({ ok: true }));
+
+// --- Elternbereich ---
+// Gilt für alles, was nur der Eltern-Tab braucht. Die Wege für Home Assistant
+// (/ha, /ha/..., /meals/:date/rating) bleiben offen.
+router.use(['/absences', '/sync', '/budget', '/stats', '/settings', '/debug'], parents.requireParent);
+
+router.get('/parent', (req, res) => res.json(parents.status(req)));
+
+router.post('/parent/login', (req, res) => {
+  const error = parents.checkPin(req.body?.pin);
+  if (error) return res.status(403).json({ ok: false, message: error });
+  parents.remember(res);
+  res.json({ ok: true });
+});
+
+router.post('/parent/logout', (req, res) => {
+  parents.forget(res);
+  res.json({ ok: true });
+});
+
+router.put('/parent/pin', parents.requireParent, (req, res) => {
+  if (!parents.isValidPin(req.body?.pin)) {
+    return res.status(400).json({ ok: false, message: 'Bitte 4 bis 8 Ziffern eingeben.' });
+  }
+  parents.setPin(req.body.pin);
+  parents.remember(res); // wer sie setzt, soll sie nicht gleich eingeben müssen
+  res.json({ ok: true });
+});
+
+router.put('/parent/devices', parents.requireParent, (req, res) => {
+  if (!parents.isValidDevices(req.body?.devices)) {
+    return res.status(400).json({ ok: false, message: 'Ungültige Geräteliste.' });
+  }
+  parents.setDevices(req.body.devices);
+  res.json({ ok: true });
+});
 
 function priorDatesWithRatings(dishName, beforeDate, limit) {
   const prior = db.getPriorOccurrences(normalizeDishName(dishName), beforeDate, limit);
