@@ -1,0 +1,298 @@
+[
+  {
+    "id": "essensplan_bewertung_fragen",
+    "alias": "Essensplan: Matheo nach dem Essen fragen",
+    "description": "20 min nach Schulschluss (ohne Stundenplan 16:30) und um 19:00, solange das heutige Essen nicht bewertet ist.",
+    "triggers": [
+      {
+        "trigger": "time",
+        "at": {
+          "entity_id": "sensor.andreaskraemer_arcor_de_heutiges_schulende",
+          "offset": "00:20:00"
+        },
+        "id": "schulschluss"
+      },
+      {
+        "trigger": "time",
+        "at": "16:30:00",
+        "id": "ersatz"
+      },
+      {
+        "trigger": "time",
+        "at": "19:00:00",
+        "id": "abends"
+      }
+    ],
+    "conditions": [
+      {
+        "condition": "template",
+        "value_template": "{{ trigger.id != 'ersatz' or states('sensor.andreaskraemer_arcor_de_heutiges_schulende') in ['unknown','unavailable'] }}"
+      }
+    ],
+    "actions": [
+      {
+        "action": "rest_command.essensplan_stand",
+        "response_variable": "stand"
+      },
+      {
+        "condition": "template",
+        "value_template": "{{ stand.status == 200 and stand.content.ask is not none }}"
+      },
+      {
+        "action": "notify.mobile_app_sm_a376b",
+        "data": {
+          "title": "{{ '⏰ Noch schnell bewerten:' if trigger.id == 'abends' else '🍽️ Wie war das Essen?' }}",
+          "message": "{{ stand.content.ask.dish }}{% if stand.content.streak > 1 %} · 🔥 {{ stand.content.streak }} in Folge{% endif %}",
+          "data": {
+            "tag": "essen-bewertung",
+            "channel": "Essensplan",
+            "importance": "high",
+            "ttl": 0,
+            "priority": "high",
+            "clickAction": "/lovelace/mein-tag",
+            "actions": [
+              {
+                "action": "ESSEN_good_{{ stand.content.ask.date }}",
+                "title": "👍 gut"
+              },
+              {
+                "action": "ESSEN_neutral_{{ stand.content.ask.date }}",
+                "title": "😐 mittel"
+              },
+              {
+                "action": "ESSEN_bad_{{ stand.content.ask.date }}",
+                "title": "👎 nicht gut"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "mode": "single"
+  },
+  {
+    "id": "essensplan_bewertung_antwort",
+    "alias": "Essensplan: Matheos Bewertung speichern",
+    "description": "Knopf in der Benachrichtigung -> Essensplan.",
+    "triggers": [
+      {
+        "trigger": "event",
+        "event_type": "mobile_app_notification_action"
+      }
+    ],
+    "conditions": [
+      {
+        "condition": "template",
+        "value_template": "{{ trigger.event.data.action | default('') is match('ESSEN_(good|neutral|bad)_\\d{4}-\\d{2}-\\d{2}$') }}"
+      }
+    ],
+    "actions": [
+      {
+        "variables": {
+          "teile": "{{ trigger.event.data.action.split('_') }}"
+        }
+      },
+      {
+        "action": "rest_command.essensplan_bewerten",
+        "data": {
+          "rating": "{{ teile[1] }}",
+          "date": "{{ teile[2] }}"
+        },
+        "response_variable": "antwort",
+        "continue_on_error": true
+      },
+      {
+        "if": [
+          {
+            "condition": "template",
+            "value_template": "{{ antwort is defined and antwort.status == 200 }}"
+          }
+        ],
+        "then": [
+          {
+            "action": "notify.mobile_app_sm_a376b",
+            "data": {
+              "title": "✅ Danke!",
+              "message": "{% set s = antwort.content.rewards.streak %}{{ '🔥 ' ~ s ~ ' Essen in Folge bewertet' if s > 1 else 'Bewertung gespeichert' }}",
+              "data": {
+                "tag": "essen-bewertung",
+                "channel": "Essensplan",
+                "importance": "high",
+                "ttl": 0,
+                "priority": "high",
+                "clickAction": "/lovelace/mein-tag",
+                "timeout": 20
+              }
+            }
+          },
+          {
+            "action": "homeassistant.update_entity",
+            "target": {
+              "entity_id": "sensor.essensplan_offene_bewertungen"
+            }
+          }
+        ],
+        "else": [
+          {
+            "action": "notify.mobile_app_sm_a376b",
+            "data": {
+              "title": "⚠️ Nicht gespeichert",
+              "message": "Bitte gleich nochmal tippen.",
+              "data": {
+                "tag": "essen-bewertung",
+                "channel": "Essensplan",
+                "importance": "high",
+                "ttl": 0,
+                "priority": "high",
+                "clickAction": "/lovelace/mein-tag",
+                "actions": [
+                  {
+                    "action": "ESSEN_good_{{ teile[2] }}",
+                    "title": "👍 gut"
+                  },
+                  {
+                    "action": "ESSEN_neutral_{{ teile[2] }}",
+                    "title": "😐 mittel"
+                  },
+                  {
+                    "action": "ESSEN_bad_{{ teile[2] }}",
+                    "title": "👎 nicht gut"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "mode": "queued"
+  },
+  {
+    "id": "essensplan_bestell_erinnerung",
+    "alias": "Essensplan: Erinnerung Essen bestellen",
+    "description": "17:30: Mo-Do für morgen, sonntags für die ganze Woche. Text und Prüfung kommen vom Essensplan.",
+    "triggers": [
+      {
+        "trigger": "time",
+        "at": "17:30:00"
+      }
+    ],
+    "conditions": [
+      {
+        "condition": "time",
+        "weekday": [
+          "sun",
+          "mon",
+          "tue",
+          "wed",
+          "thu"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "action": "rest_command.essensplan_bestell_erinnerung",
+        "response_variable": "antwort"
+      },
+      {
+        "condition": "template",
+        "value_template": "{{ antwort.status == 200 and antwort.content.message is not none }}"
+      },
+      {
+        "action": "telegram_bot.send_message",
+        "data": {
+          "entity_id": [
+            "notify.telegram_bot_1740558191_139632159",
+            "notify.melanie_patry"
+          ],
+          "parse_mode": "plain_text",
+          "message": "{{ antwort.content.message }}"
+        }
+      }
+    ],
+    "mode": "single"
+  },
+  {
+    "id": "essensplan_krankmeldung",
+    "alias": "Essensplan: krank gemeldet - Essen abbestellen",
+    "description": "Gibt WebUntis-Abwesenheiten an den Essensplan und meldet einmalig, wenn für Fehltage noch Essen bestellt ist.",
+    "triggers": [
+      {
+        "trigger": "state",
+        "entity_id": "sensor.untis_abwesenheiten"
+      },
+      {
+        "trigger": "time_pattern",
+        "minutes": "/15"
+      }
+    ],
+    "conditions": [
+      {
+        "condition": "template",
+        "value_template": "{{ states('sensor.untis_abwesenheiten') not in ['unknown','unavailable'] and state_attr('sensor.untis_abwesenheiten','von') is not none }}"
+      }
+    ],
+    "actions": [
+      {
+        "action": "rest_command.essensplan_abwesenheiten",
+        "data": {
+          "von": "{{ state_attr('sensor.untis_abwesenheiten','von') }}",
+          "bis": "{{ state_attr('sensor.untis_abwesenheiten','bis') }}",
+          "abwesenheiten": "{{ state_attr('sensor.untis_abwesenheiten','abwesenheiten') }}"
+        },
+        "response_variable": "antwort"
+      },
+      {
+        "condition": "template",
+        "value_template": "{{ antwort.status == 200 and antwort.content.alert }}"
+      },
+      {
+        "action": "telegram_bot.send_message",
+        "data": {
+          "entity_id": [
+            "notify.telegram_bot_1740558191_139632159",
+            "notify.melanie_patry"
+          ],
+          "parse_mode": "plain_text",
+          "message": "{{ antwort.content.message }}"
+        }
+      },
+      {
+        "action": "rest_command.essensplan_abwesenheit_gemeldet",
+        "data": {
+          "dates": "{{ antwort.content.days | map(attribute='date') | list }}"
+        }
+      }
+    ],
+    "mode": "queued",
+    "max": 3
+  },
+  {
+    "id": "essensplan_guthaben",
+    "alias": "Essensplan: Guthaben wird knapp",
+    "description": "Die Grenze steht im Essensplan unter Für Eltern.",
+    "triggers": [
+      {
+        "trigger": "state",
+        "entity_id": "binary_sensor.essensplan_guthaben_knapp",
+        "from": "off",
+        "to": "on"
+      }
+    ],
+    "conditions": [],
+    "actions": [
+      {
+        "action": "telegram_bot.send_message",
+        "data": {
+          "entity_id": [
+            "notify.telegram_bot_1740558191_139632159",
+            "notify.melanie_patry"
+          ],
+          "parse_mode": "plain_text",
+          "message": "🪙 Das Essensguthaben reicht nur noch für etwa {{ states('sensor.essensplan_guthaben_reicht_fur') }} Essen ({{ '%.2f' | format(state_attr('sensor.essensplan_guthaben_reicht_fur','balance') | float(0)) | replace('.', ',') }} €).\nAufladen: https://meinibs.de/prepaid"
+        }
+      }
+    ],
+    "mode": "single"
+  }
+]

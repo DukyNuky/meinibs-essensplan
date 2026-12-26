@@ -3,6 +3,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
+const { normalizeDishName } = require('./normalize');
+const { deriveDay } = require('./extract');
 
 const DB_PATH = process.env.DB_PATH || './data/meinibis.db';
 
@@ -67,6 +69,31 @@ if (!mealDaysColumns.includes('can_change_order')) {
   db.exec(`ALTER TABLE meal_days ADD COLUMN can_change_order INTEGER NOT NULL DEFAULT 0`);
 }
 
+if (!mealDaysColumns.includes('holiday')) {
+  db.exec(`ALTER TABLE meal_days ADD COLUMN holiday TEXT`);
+}
+if (!mealDaysColumns.includes('price')) {
+  db.exec(`ALTER TABLE meal_days ADD COLUMN price REAL`);
+}
+
+// Tage, an denen Matheo fehlt (aus WebUntis oder von Hand), an denen er das
+// bestellte Essen nicht gegessen hat, und schon verschickte Abbestell-Hinweise.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS absences (
+    date TEXT NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('untis','manual')),
+    PRIMARY KEY (date, source)
+  );
+  CREATE TABLE IF NOT EXISTS absence_alerts (
+    date TEXT PRIMARY KEY,
+    notified_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS skipped_days (
+    date TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+  );
+`);
+
 // Migration: 'neutral' kam nachträglich zum rating-CHECK dazu - SQLite kann
 // CHECK-Constraints nicht per ALTER ändern, also Tabelle bei Bedarf neu bauen.
 const ratingsTableSql = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='ratings'`).get();
@@ -85,13 +112,20 @@ if (ratingsTableSql && !ratingsTableSql.sql.includes("'neutral'")) {
   `);
 }
 
+// Migration: Schnellgründe ("zu wenig", "kalt" ...) zur Bewertung.
+if (!db.prepare(`PRAGMA table_info(ratings)`).all().some((c) => c.name === 'tags_json')) {
+  db.exec(`ALTER TABLE ratings ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'`);
+}
+
 const upsertMealDay = db.prepare(`
-  INSERT INTO meal_days (date, dish_names, alternatives_json, can_change_order, raw_json, synced_at)
-  VALUES (@date, @dish_names, @alternatives_json, @can_change_order, @raw_json, @synced_at)
+  INSERT INTO meal_days (date, dish_names, alternatives_json, can_change_order, holiday, price, raw_json, synced_at)
+  VALUES (@date, @dish_names, @alternatives_json, @can_change_order, @holiday, @price, @raw_json, @synced_at)
   ON CONFLICT(date) DO UPDATE SET
     dish_names = excluded.dish_names,
     alternatives_json = excluded.alternatives_json,
     can_change_order = excluded.can_change_order,
+    holiday = excluded.holiday,
+    price = excluded.price,
     raw_json = excluded.raw_json,
     synced_at = excluded.synced_at
 `);
@@ -101,46 +135,55 @@ const insertDishOccurrence = db.prepare(`
   INSERT INTO dish_occurrences (date, dish_name, dish_name_normalized) VALUES (?, ?, ?)
 `);
 
-function saveMealDay({ date, dishNames, alternatives, canChangeOrder, rawJson, syncedAt, occurrences }) {
-  const tx = db.transaction(() => {
-    upsertMealDay.run({
-      date,
-      dish_names: JSON.stringify(dishNames),
-      alternatives_json: JSON.stringify(alternatives || []),
-      can_change_order: canChangeOrder ? 1 : 0,
-      raw_json: JSON.stringify(rawJson),
-      synced_at: syncedAt,
-    });
-    deleteDishOccurrencesForDate.run(date);
-    for (const occ of occurrences) {
-      insertDishOccurrence.run(date, occ.name, occ.normalized);
-    }
+function writeMealDay({ date, dishNames, alternatives, canChangeOrder, holiday, price, rawJson, syncedAt }) {
+  upsertMealDay.run({
+    date,
+    dish_names: JSON.stringify(dishNames),
+    alternatives_json: JSON.stringify(alternatives || []),
+    can_change_order: canChangeOrder ? 1 : 0,
+    holiday: holiday || null,
+    price: price ?? null,
+    raw_json: JSON.stringify(rawJson),
+    synced_at: syncedAt,
   });
-  tx();
+  deleteDishOccurrencesForDate.run(date);
+  for (const name of dishNames) insertDishOccurrence.run(date, name, normalizeDishName(name));
 }
 
 /**
- * Löscht alle meal_days/dish_occurrences im angefragten Zeitraum, bevor ein Sync
- * seine frischen Ergebnisse schreibt. Ohne das würden Tage, deren Datum durch
- * einen früheren (inzwischen gefixten) Extraktions-Bug falsch berechnet wurde,
- * für immer als Karteileichen stehen bleiben - jeder Sync ist für seinen
- * abgefragten Zeitraum die alleinige Quelle der Wahrheit.
+ * Ersetzt die Tage der angegebenen Zeiträume durch frische Sync-Ergebnisse.
+ * Jeder erfolgreich abgefragte Zeitraum ist die alleinige Quelle der Wahrheit,
+ * verwaiste Tage darin verschwinden. Alles in einer Transaktion: geht etwas
+ * schief, bleibt der alte Stand vollständig stehen.
  */
-function deleteMealDaysInRange(from, to) {
-  const dates = db.prepare(`SELECT date FROM meal_days WHERE date BETWEEN ? AND ?`).all(from, to).map((r) => r.date);
-  const tx = db.transaction(() => {
-    for (const date of dates) {
-      deleteDishOccurrencesForDate.run(date);
-    }
+const replaceMealDays = db.transaction((ranges, days) => {
+  for (const { from, to } of ranges) {
+    db.prepare(`DELETE FROM dish_occurrences WHERE date BETWEEN ? AND ?`).run(from, to);
     db.prepare(`DELETE FROM meal_days WHERE date BETWEEN ? AND ?`).run(from, to);
-  });
-  tx();
+  }
+  for (const day of days) writeMealDay(day);
+});
+
+// Hochzählen, sobald deriveDay() etwas Neues oder anderes liefert: dann werden
+// alle gespeicherten Tage beim Start einmal neu aus ihren Rohdaten abgeleitet.
+const DERIVE_VERSION = '1';
+const rederiveMealDays = db.transaction(() => {
+  for (const row of db.prepare(`SELECT date, raw_json, synced_at FROM meal_days`).all()) {
+    const items = JSON.parse(row.raw_json);
+    if (!Array.isArray(items)) continue;
+    writeMealDay({ date: row.date, ...deriveDay(items), rawJson: items, syncedAt: row.synced_at });
+  }
+  setSetting('derive_version', DERIVE_VERSION);
+});
+
+function countMealDays(from, to) {
+  return db.prepare(`SELECT COUNT(*) AS c FROM meal_days WHERE date BETWEEN ? AND ?`).get(from, to).c;
 }
 
 function listMealDays({ from, to }) {
   return db
     .prepare(
-      `SELECT date, dish_names, alternatives_json, can_change_order, synced_at FROM meal_days WHERE date BETWEEN ? AND ? ORDER BY date DESC`
+      `SELECT date, dish_names, alternatives_json, can_change_order, holiday, price, synced_at FROM meal_days WHERE date BETWEEN ? AND ? ORDER BY date DESC`
     )
     .all(from, to);
 }
@@ -166,13 +209,68 @@ function getRatingsForDates(dates) {
   return new Map(rows.map((r) => [r.date, r]));
 }
 
-function upsertRating(date, rating, comment) {
+const upsertRating = db.transaction((date, rating, comment, tags) => {
   const now = new Date().toISOString();
+  // Ohne Kommentar/Gründe (z.B. Antwort aus der Benachrichtigung) bleibt
+  // Vorhandenes stehen, statt es zu löschen.
+  const old = getRating(date);
+  const newComment = comment === undefined ? old?.comment ?? null : comment || null;
+  const newTags = tags === undefined ? old?.tags_json ?? '[]' : JSON.stringify(tags);
   db.prepare(
-    `INSERT INTO ratings (date, rating, comment, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(date) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, updated_at = excluded.updated_at`
-  ).run(date, rating, comment || null, now, now);
+    `INSERT INTO ratings (date, rating, comment, tags_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(date) DO UPDATE SET rating = excluded.rating, comment = excluded.comment,
+       tags_json = excluded.tags_json, updated_at = excluded.updated_at`
+  ).run(date, rating, newComment, newTags, now, now);
+  db.prepare(`DELETE FROM skipped_days WHERE date = ?`).run(date);
+});
+
+/** "Nicht gegessen": zählt weder als offen noch als bewertet. */
+const skipDay = db.transaction((date) => {
+  db.prepare(`DELETE FROM ratings WHERE date = ?`).run(date);
+  db.prepare(`INSERT OR IGNORE INTO skipped_days (date, created_at) VALUES (?, ?)`).run(date, new Date().toISOString());
+});
+
+function unskipDay(date) {
+  db.prepare(`DELETE FROM skipped_days WHERE date = ?`).run(date);
+}
+
+function getSkippedDates() {
+  return new Set(db.prepare(`SELECT date FROM skipped_days`).all().map((r) => r.date));
+}
+
+/** Ersetzt alle Fehltage einer Quelle im Zeitraum. */
+const replaceAbsences = db.transaction((source, from, to, dates) => {
+  db.prepare(`DELETE FROM absences WHERE source = ? AND date BETWEEN ? AND ?`).run(source, from, to);
+  const insert = db.prepare(`INSERT OR IGNORE INTO absences (date, source) VALUES (?, ?)`);
+  for (const date of dates) insert.run(date, source);
+});
+
+function addManualAbsences(dates) {
+  const insert = db.prepare(`INSERT OR IGNORE INTO absences (date, source) VALUES (?, 'manual')`);
+  db.transaction(() => dates.forEach((d) => insert.run(d)))();
+}
+
+function removeManualAbsence(date) {
+  db.prepare(`DELETE FROM absences WHERE date = ? AND source = 'manual'`).run(date);
+}
+
+/** Map Datum -> Quellen, z.B. { '2027-01-13' => ['untis'] } */
+function getAbsences(from = '0000-01-01') {
+  const map = new Map();
+  for (const r of db.prepare(`SELECT date, source FROM absences WHERE date >= ? ORDER BY date, source`).all(from)) {
+    map.set(r.date, [...(map.get(r.date) || []), r.source]);
+  }
+  return map;
+}
+
+function getAlertedDates() {
+  return new Set(db.prepare(`SELECT date FROM absence_alerts`).all().map((r) => r.date));
+}
+
+function markAlerted(dates) {
+  const insert = db.prepare(`INSERT OR IGNORE INTO absence_alerts (date, notified_at) VALUES (?, ?)`);
+  db.transaction(() => dates.forEach((d) => insert.run(d, new Date().toISOString())))();
 }
 
 function deleteRating(date) {
@@ -206,58 +304,12 @@ function insertBudgetSnapshot({ fetchedAt, balance, rawJson }) {
   );
 }
 
-function getLatestBudget() {
-  return db.prepare(`SELECT fetched_at, balance FROM budget_snapshots ORDER BY id DESC LIMIT 1`).get();
+function getLastSuccessfulSync() {
+  return db.prepare(`SELECT * FROM sync_log WHERE ok = 1 ORDER BY id DESC LIMIT 1`).get();
 }
 
-// todayISO: nur Tage bis (und mit) heute zählen - Essen, das für die nächsten
-// zwei Wochen schon vorbestellt aber noch nicht serviert wurde, soll nicht als
-// "schon gegessen" bzw. "Wiederholung" in die Statistik einfließen.
-function getStats(todayISO) {
-  const totalDays = db.prepare(`SELECT COUNT(*) AS c FROM meal_days WHERE date <= ?`).get(todayISO).c;
-  const ratingRows = db
-    .prepare(`SELECT rating, COUNT(*) AS c FROM ratings WHERE date <= ? GROUP BY rating`)
-    .all(todayISO);
-  const good = ratingRows.find((r) => r.rating === 'good')?.c || 0;
-  const neutral = ratingRows.find((r) => r.rating === 'neutral')?.c || 0;
-  const bad = ratingRows.find((r) => r.rating === 'bad')?.c || 0;
-
-  const dishStats = db
-    .prepare(
-      `SELECT
-         o.dish_name_normalized AS normalized,
-         MAX(o.dish_name) AS name,
-         COUNT(DISTINCT o.date) AS occurrences,
-         SUM(CASE WHEN r.rating = 'good' THEN 1 ELSE 0 END) AS good,
-         SUM(CASE WHEN r.rating = 'neutral' THEN 1 ELSE 0 END) AS neutral,
-         SUM(CASE WHEN r.rating = 'bad' THEN 1 ELSE 0 END) AS bad
-       FROM dish_occurrences o
-       LEFT JOIN ratings r ON r.date = o.date
-       WHERE o.date <= ?
-       GROUP BY o.dish_name_normalized
-       HAVING occurrences >= 2
-       ORDER BY occurrences DESC`
-    )
-    .all(todayISO);
-
-  const mostRepeated = dishStats.slice(0, 5);
-  // Für "Liebstes/Unbeliebtestes Essen" zählt nur die good/bad-Tendenz - neutral
-  // bewertete Tage fließen bewusst nicht in dieses Ranking ein.
-  const ratedEnough = dishStats.filter((d) => d.good + d.bad >= 2);
-  const ratio = (d) => d.good / (d.good + d.bad);
-  const mostLoved = [...ratedEnough].sort((a, b) => ratio(b) - ratio(a)).slice(0, 3);
-  const mostDisliked = [...ratedEnough].sort((a, b) => ratio(a) - ratio(b)).slice(0, 3);
-
-  return {
-    totalDays,
-    good,
-    neutral,
-    bad,
-    unrated: Math.max(0, totalDays - good - neutral - bad),
-    mostRepeated,
-    mostLoved,
-    mostDisliked,
-  };
+function getLatestBudget() {
+  return db.prepare(`SELECT fetched_at, balance FROM budget_snapshots ORDER BY id DESC LIMIT 1`).get();
 }
 
 function getSetting(key) {
@@ -285,10 +337,22 @@ function getLatestBudgetRaw() {
   return { fetched_at: row.fetched_at, balance: row.balance, raw_json: JSON.parse(row.raw_json) };
 }
 
+if (getSetting('derive_version') !== DERIVE_VERSION) rederiveMealDays();
+
 module.exports = {
   db,
-  saveMealDay,
-  deleteMealDaysInRange,
+  replaceMealDays,
+  countMealDays,
+  skipDay,
+  unskipDay,
+  getSkippedDates,
+  replaceAbsences,
+  addManualAbsences,
+  removeManualAbsence,
+  getAbsences,
+  getAlertedDates,
+  markAlerted,
+  getLastSuccessfulSync,
   listMealDays,
   getPriorOccurrences,
   getRating,
@@ -300,7 +364,6 @@ module.exports = {
   getLastSync,
   insertBudgetSnapshot,
   getLatestBudget,
-  getStats,
   getSetting,
   setSetting,
   getRawMealJson,

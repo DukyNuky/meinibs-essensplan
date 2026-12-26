@@ -113,7 +113,52 @@ function extractDishNames(item) {
   return [...new Set(names)];
 }
 
+/**
+ * Für Ferien und noch nicht veröffentlichte Wochen liefert meinibs Platzhalter
+ * statt Gerichten ("Essen für Menülinie Menü 1" bzw. nur "Menü 1").
+ */
+function isPlaceholderName(name) {
+  return /^(essen für menülinie\b.*|menü(linie)?\s*\d+)$/i.test(String(name || '').trim());
+}
+
+/** "Bestellung geschlossen - Feiertag  (Weihnachtsferien)" -> "Weihnachtsferien" */
+function extractHoliday(items) {
+  for (const item of items) {
+    const m = String(item?.disableReason || '').match(/Feiertag\s*(?:\(([^)]*)\))?/i);
+    if (m) return (m[1] || '').trim() || 'Feiertag';
+  }
+  return null;
+}
+
+/** Preis der bestellten Essen eines Tages, null wenn meinibs keinen nennt. */
+function extractPrice(chosen) {
+  let sum = null;
+  for (const item of chosen) {
+    if (typeof item.menuPrice !== 'number') continue;
+    sum = (sum || 0) + item.menuPrice * (item.quantity > 0 ? item.quantity : 1);
+  }
+  return sum === null ? null : Math.round(sum * 100) / 100;
+}
+
+/** Leitet aus den Rohdaten eines Tages alles ab, was die App speichert. */
+function deriveDay(items) {
+  const { chosen, alternative } = splitChosenVsAlternative(items);
+  const names = (list) => [...new Set(list.flatMap(extractDishNames))].filter((n) => !isPlaceholderName(n));
+  const dishNames = names(chosen);
+  return {
+    dishNames,
+    alternatives: names(alternative).filter((n) => !dishNames.includes(n)),
+    canChangeOrder: isOrderChangeable(items),
+    holiday: extractHoliday(items),
+    price: extractPrice(chosen),
+  };
+}
+
 module.exports = {
+  isPlaceholderName,
+  extractHoliday,
+  extractPrice,
+  deriveDay,
   extractDateString,
   extractDishNames,
   extractBalance,

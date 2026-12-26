@@ -1,0 +1,10 @@
+{
+  "domain": "untis_abwesenheit",
+  "name": "Untis Abwesenheit",
+  "after_dependencies": ["webuntis"],
+  "codeowners": [],
+  "documentation": "https://forgejo.7je.de/andy/meinibs-essensplan",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "1.0.0"
+}

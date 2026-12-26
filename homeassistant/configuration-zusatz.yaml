@@ -1,0 +1,56 @@
+# Schulessen (meinibs-essensplan): gehört unter das vorhandene "rest_command:"
+  essensplan_stand:
+    url: http://192.168.29.105:8003/api/ha
+    timeout: 15
+  essensplan_bewerten:
+    url: http://192.168.29.105:8003/api/meals/{{ date }}/rating
+    method: PUT
+    content_type: application/json
+    payload: '{{ {"rating": rating} | to_json }}'
+    timeout: 15
+  essensplan_bestell_erinnerung:
+    url: http://192.168.29.105:8003/api/ha/order-reminder
+    timeout: 90
+  essensplan_abwesenheiten:
+    url: http://192.168.29.105:8003/api/ha/absences
+    method: POST
+    content_type: application/json
+    payload: '{{ {"from": von, "to": bis, "absences": abwesenheiten} | to_json }}'
+    timeout: 90
+  essensplan_abwesenheit_gemeldet:
+    url: http://192.168.29.105:8003/api/ha/absences/ack
+    method: POST
+    content_type: application/json
+    payload: '{{ {"dates": dates} | to_json }}'
+    timeout: 15
+
+rest:
+  - resource: http://192.168.29.105:8003/api/ha
+    scan_interval: 300
+    timeout: 15
+    sensor:
+      - name: Essensplan heute
+        unique_id: essensplan_heute
+        icon: mdi:silverware-fork-knife
+        value_template: "{{ (value_json.today.dish or value_json.today.holiday or 'kein Essen')[:250] }}"
+        json_attributes_path: $.today
+        json_attributes: [date, dish, holiday, absent, rating]
+      - name: Essensplan offene Bewertungen
+        unique_id: essensplan_offene_bewertungen
+        icon: mdi:thumbs-up-down
+        value_template: "{{ value_json.open_count }}"
+        json_attributes: [ask, open, streak]
+      - name: Essensplan Guthaben reicht für
+        unique_id: essensplan_guthaben_essen
+        icon: mdi:wallet
+        unit_of_measurement: Essen
+        value_template: "{{ value_json.meals_left }}"
+        json_attributes: [balance]
+    binary_sensor:
+      - name: Essensplan Guthaben knapp
+        unique_id: essensplan_guthaben_knapp
+        icon: mdi:wallet
+        value_template: "{{ value_json.budget_low }}"
+
+untis_abwesenheit:
+  student_id: 0 # WebUntis-Schülernummer, steht im Hausaufgaben-Sensor als student_id

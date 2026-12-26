@@ -17,6 +17,9 @@
 
   <main>
     <section id="tab-week" class="tab-panel active">
+      <div id="openPanel" class="open-panel" hidden></div>
+      <div id="rewardBar" class="reward-bar" hidden></div>
+
       <div class="week-nav">
         <button id="prevWeek" aria-label="Vorherige Woche">◀</button>
         <div class="week-label">
@@ -32,8 +35,32 @@
       <div id="budgetCard" class="budget-card">
         <div class="budget-label">🪙 Aktuelles Guthaben</div>
         <div id="budgetValue" class="budget-value">–</div>
+        <div id="budgetMeals" class="budget-meals"></div>
         <div id="budgetUpdated" class="muted"></div>
         <a href="https://meinibs.de/prepaid" target="_blank" rel="noopener" class="topup-link">Guthaben aufladen ↗</a>
+      </div>
+
+      <div class="sync-card">
+        <div class="schedule-title">🤒 Matheo fehlt</div>
+        <div class="muted">Krankmeldungen aus WebUntis kommen von allein. Hier geht es von Hand, dann siehst du sofort, ob Essen abzubestellen ist.</div>
+        <div class="schedule-row absence-row">
+          <label>von <input type="date" id="absenceFrom" /></label>
+          <label>bis <input type="date" id="absenceTo" /></label>
+          <button id="absenceSaveBtn">Eintragen</button>
+        </div>
+        <div id="absenceStatus" role="status" aria-live="polite"></div>
+        <ul id="absenceList" class="dish-list"></ul>
+      </div>
+
+      <div class="stats-block">
+        <h2>💶 Kosten pro Monat</h2>
+        <ul id="monthCosts" class="bar-list"></ul>
+        <div class="schedule-row warn-row">
+          <label>Warnen, wenn das Guthaben für weniger als
+            <input type="number" id="budgetWarn" min="0" max="50" inputmode="numeric" /> Essen reicht</label>
+          <button id="budgetWarnBtn">Speichern</button>
+        </div>
+        <div id="budgetWarnStatus" class="muted"></div>
       </div>
 
       <div class="sync-card">
@@ -43,6 +70,7 @@
           <div class="schedule-title">Automatischer Sync</div>
           <div class="schedule-row">
             <select id="scheduleWeekday">
+              <option value="7">Jeden Tag</option>
               <option value="1">Montag</option>
               <option value="2">Dienstag</option>
               <option value="3">Mittwoch</option>
@@ -60,6 +88,11 @@
 
       <div class="stats-summary" id="statsSummary"></div>
 
+      <div class="stats-block">
+        <h2>🧑‍🍳 Was Matheo mag</h2>
+        <ul id="groupStats" class="bar-list"></ul>
+        <div class="legend muted"><span class="dot good"></span>gut <span class="dot neutral"></span>mittel <span class="dot bad"></span>nicht so gut</div>
+      </div>
       <div class="stats-block">
         <h2>🔁 Meistgegessen</h2>
         <ul id="mostRepeated" class="dish-list"></ul>
@@ -85,6 +118,7 @@
       </div>
       <div class="repeat-badges"></div>
       <div class="dish-names"></div>
+      <div class="recommendation" hidden></div>
       <div class="alt-section">
         <button class="alt-toggle" type="button">🔀 Alternative anzeigen</button>
         <ul class="alt-list"></ul>
@@ -95,12 +129,16 @@
           <button class="thumb thumb-neutral" data-rating="neutral" title="War so mittel">😐</button>
           <button class="thumb thumb-bad" data-rating="bad" title="War nicht so gut">👎</button>
         </div>
+        <div class="tags"></div>
         <textarea class="comment" placeholder="Kommentar (optional)"></textarea>
         <button class="save-comment">Speichern</button>
+        <button class="skip-btn" type="button">Nicht gegessen</button>
         <div class="save-status" role="status" aria-live="polite"></div>
       </div>
     </article>
   </template>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>

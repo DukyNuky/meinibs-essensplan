@@ -1,0 +1,111 @@
+[
+  {
+    "type": "heading",
+    "heading": "Schulessen",
+    "icon": "mdi:silverware-fork-knife",
+    "heading_style": "title"
+  },
+  {
+    "type": "custom:mushroom-template-card",
+    "primary": "Heute",
+    "secondary": "{{ states('sensor.essensplan_heute') }}",
+    "multiline_secondary": true,
+    "icon": "mdi:silverware-fork-knife",
+    "icon_color": "orange",
+    "tap_action": {
+      "action": "none"
+    },
+    "grid_options": {
+      "columns": "full"
+    }
+  },
+  {
+    "type": "markdown",
+    "content": "{% set o = state_attr('sensor.essensplan_offene_bewertungen','open') | default([], true) %}{% if o %}**Wie war {{ o[0].dish }}?** ({{ o[0].date[8:10] }}.{{ o[0].date[5:7] }}.){% if o | count > 1 %} · noch {{ states('sensor.essensplan_offene_bewertungen') }} offen{% endif %}{% endif %}",
+    "visibility": [
+      {
+        "condition": "numeric_state",
+        "entity": "sensor.essensplan_offene_bewertungen",
+        "above": 0
+      }
+    ],
+    "grid_options": {
+      "columns": "full"
+    }
+  },
+  {
+    "type": "custom:mushroom-template-card",
+    "primary": "gut",
+    "icon": "mdi:thumb-up",
+    "icon_color": "green",
+    "layout": "vertical",
+    "tap_action": {
+      "action": "perform-action",
+      "perform_action": "script.essensplan_offenes_bewerten",
+      "data": {
+        "rating": "good"
+      }
+    },
+    "visibility": [
+      {
+        "condition": "numeric_state",
+        "entity": "sensor.essensplan_offene_bewertungen",
+        "above": 0
+      }
+    ],
+    "grid_options": {
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
+    "type": "custom:mushroom-template-card",
+    "primary": "mittel",
+    "icon": "mdi:emoticon-neutral",
+    "icon_color": "amber",
+    "layout": "vertical",
+    "tap_action": {
+      "action": "perform-action",
+      "perform_action": "script.essensplan_offenes_bewerten",
+      "data": {
+        "rating": "neutral"
+      }
+    },
+    "visibility": [
+      {
+        "condition": "numeric_state",
+        "entity": "sensor.essensplan_offene_bewertungen",
+        "above": 0
+      }
+    ],
+    "grid_options": {
+      "columns": 4,
+      "rows": 2
+    }
+  },
+  {
+    "type": "custom:mushroom-template-card",
+    "primary": "nicht gut",
+    "icon": "mdi:thumb-down",
+    "icon_color": "red",
+    "layout": "vertical",
+    "tap_action": {
+      "action": "perform-action",
+      "perform_action": "script.essensplan_offenes_bewerten",
+      "data": {
+        "rating": "bad"
+      }
+    },
+    "visibility": [
+      {
+        "condition": "numeric_state",
+        "entity": "sensor.essensplan_offene_bewertungen",
+        "above": 0
+      }
+    ],
+    "grid_options": {
+      "columns": 4,
+      "rows": 2
+    }
+  }
+]

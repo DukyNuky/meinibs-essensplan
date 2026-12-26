@@ -9,10 +9,13 @@ const { runSync } = require('./sync');
 // bei der Datumsauswertung in extract.js.
 const SCHOOL_TIMEZONE = 'Europe/Berlin';
 
+// Eigener "Wochentag" für einen täglichen Lauf.
+const DAILY = 7;
+
 let task = null;
 
 function buildCronExpr({ weekday, hour, minute }) {
-  return `${minute} ${hour} * * ${weekday}`;
+  return `${minute} ${hour} * * ${weekday === DAILY ? '*' : weekday}`;
 }
 
 function readCustomSchedule() {
@@ -46,6 +49,12 @@ function applyCronExpr(cronExpr) {
 }
 
 function start() {
+  // Einmalige Umstellung: Bestell- und Guthaben-Erinnerungen brauchen tägliche
+  // Daten, ein wöchentlicher Zeitplan aus älteren Versionen reicht dafür nicht.
+  if (readCustomSchedule() && db.getSetting('sync_daily_migrated') === null) {
+    db.setSetting('sync_weekday', String(DAILY));
+  }
+  db.setSetting('sync_daily_migrated', '1');
   const custom = readCustomSchedule();
   applyCronExpr(custom ? buildCronExpr(custom) : process.env.SYNC_CRON || '0 */4 * * *');
 }

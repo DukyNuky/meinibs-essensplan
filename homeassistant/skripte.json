@@ -1,0 +1,40 @@
+{
+  "essensplan_offenes_bewerten": {
+    "alias": "Essensplan: offenes Essen bewerten",
+    "description": "Für die Knöpfe auf Matheos Startseite: bewertet das neueste offene Essen.",
+    "fields": {
+      "rating": {
+        "required": true,
+        "selector": {
+          "select": {
+            "options": [
+              "good",
+              "neutral",
+              "bad"
+            ]
+          }
+        }
+      }
+    },
+    "sequence": [
+      {
+        "condition": "template",
+        "value_template": "{{ state_attr('sensor.essensplan_offene_bewertungen','open') | default([], true) | count > 0 }}"
+      },
+      {
+        "action": "rest_command.essensplan_bewerten",
+        "data": {
+          "rating": "{{ rating }}",
+          "date": "{{ state_attr('sensor.essensplan_offene_bewertungen','open')[0].date }}"
+        }
+      },
+      {
+        "action": "homeassistant.update_entity",
+        "target": {
+          "entity_id": "sensor.essensplan_offene_bewertungen"
+        }
+      }
+    ],
+    "mode": "single"
+  }
+}

@@ -60,6 +60,60 @@ function makeChooseLink(label) {
   return link;
 }
 
+// Fehlermeldungen als eigener Hinweis: alert() zeigt die Android-App nicht an.
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(text) {
+  clearTimeout(toastTimer);
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4000);
+}
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.ok === false) throw new Error(data?.message || `HTTP ${res.status}`);
+  return data;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+const TAGS = ['😋 richtig lecker', '🤏 zu wenig', '🥶 kalt', '🧂 komisch gewürzt', '🫠 matschig', '🍽️ nicht aufgegessen'];
+
+/** Schnellgründe zum Antippen. onChange bekommt die aktuelle Auswahl. */
+function renderTags(container, selected, onChange) {
+  const chosen = new Set(selected);
+  container.innerHTML = '';
+  for (const tag of TAGS) {
+    const btn = el('button', 'tag', tag);
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', chosen.has(tag));
+    btn.addEventListener('click', () => {
+      if (!chosen.delete(tag)) chosen.add(tag);
+      btn.setAttribute('aria-pressed', chosen.has(tag));
+      onChange([...chosen]);
+    });
+    container.appendChild(btn);
+  }
+}
+
+function fillDish(container, dishes) {
+  for (const d of dishes) {
+    container.appendChild(el('div', 'dish-main', `${(d.emojis || []).slice(0, 2).join('')} ${d.main}`.trim()));
+    if (d.side) container.appendChild(el('div', 'dish-side', d.side));
+  }
+}
+
 const RATING_ICONS = { good: '👍', neutral: '😐', bad: '👎' };
 
 // Kurzinfo zu früheren Vorkommen eines Gerichts: bevorzugt das letzte bewertete
@@ -92,8 +146,15 @@ async function loadWeek() {
   renderWeekLabel();
   const from = toISO(currentMonday);
   const to = toISO(addDays(currentMonday, 4));
-  const res = await fetch(`/api/meals?from=${from}&to=${to}`);
-  const meals = await res.json();
+  let meals;
+  try {
+    meals = await api(`/meals?from=${from}&to=${to}`);
+  } catch (err) {
+    toast(`⚠️ Woche nicht geladen: ${err.message}`);
+    return;
+  }
+  // Inzwischen weitergeblättert? Dann gehört diese Antwort nicht mehr auf den Schirm.
+  if (from !== toISO(currentMonday)) return;
   const byDate = new Map(meals.map((m) => [m.date, m]));
   renderWeek(byDate);
 }
@@ -107,6 +168,8 @@ function renderWeek(byDate) {
     const meal = byDate.get(iso) || {
       date: iso,
       dishNames: [],
+      dishes: [],
+      tags: [],
       alternatives: [],
       canChangeOrder: false,
       rating: null,
@@ -130,15 +193,30 @@ function renderDayCard(weekday, iso, meal, isToday) {
   const dishEl = node.querySelector('.dish-names');
   const hasMeal = meal.dishNames && meal.dishNames.length;
   const isFuture = iso > toISO(todayLocal());
+  // Vergangene Tage lassen sich nicht mehr ändern, auch wenn der letzte Sync das noch dachte.
+  const canChange = meal.canChangeOrder && iso >= toISO(todayLocal());
   if (hasMeal) {
-    dishEl.textContent = meal.dishNames.join(' · ');
+    fillDish(dishEl, meal.dishes);
+  } else if (meal.holiday) {
+    card.classList.add('is-empty');
+    dishEl.textContent = `🏖️ ${meal.holiday}`;
+    dishEl.classList.add('no-meal');
   } else {
     card.classList.add('is-empty');
     if (isFuture) card.classList.add('is-future');
-    dishEl.textContent = meal.canChangeOrder ? 'noch nichts ausgewählt' : 'kein Essen bestellt';
+    dishEl.textContent = canChange ? 'noch nichts ausgewählt' : 'kein Essen bestellt';
     dishEl.classList.add('no-meal');
   }
   const badgeContainer = node.querySelector('.repeat-badges');
+  if (meal.absent) badgeContainer.appendChild(el('div', 'repeat-badge absent-badge', '🤒 abwesend gemeldet'));
+  if (meal.recommendation) {
+    const tip = node.querySelector('.recommendation');
+    const ordered = meal.dishNames.includes(meal.recommendation.dish);
+    tip.textContent = ordered
+      ? `⭐ Gute Wahl! ${meal.recommendation.reason}`
+      : `⭐ Tipp: ${meal.recommendation.short} – ${meal.recommendation.reason}`;
+    tip.hidden = false;
+  }
   for (const repeat of meal.repeats || []) {
     const last = repeat.priorDates[0];
     if (!last) continue;
@@ -156,7 +234,7 @@ function renderDayCard(weekday, iso, meal, isToday) {
   const altSection = node.querySelector('.alt-section');
   const altToggle = node.querySelector('.alt-toggle');
   const altList = node.querySelector('.alt-list');
-  if (alternatives.length || meal.canChangeOrder) {
+  if (alternatives.length || canChange) {
     const altRepeats = new Map((meal.alternativeRepeats || []).map((r) => [r.dish, r.priorDates]));
     const altRatingIcons = [];
     for (const alt of alternatives) {
@@ -178,7 +256,7 @@ function renderDayCard(weekday, iso, meal, isToday) {
     }
     // Bewertungen schon am eingeklappten Toggle andeuten, damit man sie nicht übersieht.
     if (altRatingIcons.length) altToggle.textContent += ` · ${altRatingIcons.join(' ')}`;
-    if (meal.canChangeOrder) {
+    if (canChange) {
       const linkLi = document.createElement('li');
       linkLi.className = 'alt-link-item';
       linkLi.appendChild(makeChooseLink(hasMeal ? '🔀 Essen ändern ↗' : '🍽️ Essen auswählen ↗'));
@@ -201,22 +279,18 @@ function renderDayCard(weekday, iso, meal, isToday) {
   const commentInput = node.querySelector('.comment');
   const saveBtn = node.querySelector('.save-comment');
 
-  if (!hasMeal || isFuture) {
-    goodBtn.style.display = neutralBtn.style.display = badBtn.style.display = commentInput.style.display = saveBtn.style.display = 'none';
-    if (hasMeal && isFuture) {
-      const note = document.createElement('div');
-      note.className = 'muted future-note';
-      note.textContent = '🔮 kommt noch – bewerten sobald es serviert wurde';
-      node.querySelector('.rating-row').appendChild(note);
-    }
+  const tagsEl = node.querySelector('.tags');
+  const skipBtn = node.querySelector('.skip-btn');
+
+  if (!hasMeal || !meal.served) {
+    const row = node.querySelector('.rating-row');
+    row.innerHTML = '';
+    if (hasMeal) row.appendChild(el('div', 'muted future-note', '🔮 kommt noch – bewerten sobald es serviert wurde'));
+    else row.remove();
     return card;
   }
 
   const thumbBtns = [goodBtn, neutralBtn, badBtn];
-  if (meal.rating) {
-    const activeBtn = { good: goodBtn, neutral: neutralBtn, bad: badBtn }[meal.rating];
-    activeBtn?.classList.add('active');
-  }
   commentInput.value = meal.comment || '';
 
   const saveStatus = node.querySelector('.save-status');
@@ -233,38 +307,54 @@ function renderDayCard(weekday, iso, meal, isToday) {
     }
   }
 
-  async function saveRating(rating) {
-    const controls = [...thumbBtns, saveBtn];
-    controls.forEach((el) => (el.disabled = true));
+  let tags = meal.tags || [];
+  let rating = meal.rating;
+  let skipped = meal.skipped;
+
+  function updateControls() {
+    thumbBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.rating === rating));
+    // Gründe und Kommentar erst zeigen, wenn es etwas zu begründen gibt.
+    for (const node of [tagsEl, commentInput, saveBtn]) node.hidden = !rating;
+    skipBtn.hidden = !!rating;
+    skipBtn.textContent = skipped ? '↩️ Doch gegessen' : 'Nicht gegessen';
+  }
+
+  async function run(action, okText) {
+    const controls = [...thumbBtns, saveBtn, skipBtn];
+    controls.forEach((c) => (c.disabled = true));
     showStatus('💾 Speichere…');
     try {
-      const res = await fetch(`/api/meals/${meal.date}/rating`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rating, comment: commentInput.value }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.message || `HTTP ${res.status}`);
-      }
-      thumbBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.rating === rating));
-      showStatus(`✅ Gespeichert ${RATING_ICONS[rating]}`, 'ok');
+      await action();
+      updateControls();
+      showStatus(okText, 'ok');
+      loadOpen();
     } catch (err) {
       showStatus(`⚠️ Nicht gespeichert: ${err.message}`, 'error');
     } finally {
-      controls.forEach((el) => (el.disabled = false));
+      controls.forEach((c) => (c.disabled = false));
     }
   }
 
-  thumbBtns.forEach((btn) => btn.addEventListener('click', () => saveRating(btn.dataset.rating)));
-  saveBtn.addEventListener('click', () => {
-    const activeBtn = thumbBtns.find((btn) => btn.classList.contains('active'));
-    if (!activeBtn) {
-      alert('Bitte zuerst 👍, 😐 oder 👎 auswählen.');
-      return;
-    }
-    saveRating(activeBtn.dataset.rating);
+  const save = (value) =>
+    run(async () => {
+      await api(`/meals/${meal.date}/rating`, 'PUT', { rating: value, comment: commentInput.value, tags });
+      rating = value;
+      skipped = false;
+    }, `✅ Gespeichert ${RATING_ICONS[value]}`);
+
+  renderTags(tagsEl, tags, (next) => {
+    tags = next;
+    save(rating);
   });
+  thumbBtns.forEach((btn) => btn.addEventListener('click', () => save(btn.dataset.rating)));
+  saveBtn.addEventListener('click', () => save(rating));
+  skipBtn.addEventListener('click', () =>
+    run(async () => {
+      await api(`/meals/${meal.date}/skip`, skipped ? 'DELETE' : 'PUT');
+      skipped = !skipped;
+    }, '✅ Gespeichert')
+  );
+  updateControls();
 
   return card;
 }
@@ -281,6 +371,112 @@ todayBtn.addEventListener('click', () => {
   currentMonday = getMonday(todayLocal());
   loadWeek();
 });
+
+// --- Offene Bewertungen nachholen ---
+const openPanel = document.getElementById('openPanel');
+const rewardBar = document.getElementById('rewardBar');
+let postponed = new Set();
+
+async function loadOpen() {
+  try {
+    const data = await api('/open');
+    renderRewards(data.rewards);
+    // Älteste zuletzt: an das neueste Essen erinnert man sich am besten.
+    renderOpen(data.open.filter((o) => !postponed.has(o.date)));
+  } catch {
+    openPanel.hidden = true;
+  }
+}
+
+function renderRewards(r) {
+  rewardBar.innerHTML = '';
+  rewardBar.hidden = !r.rated;
+  if (r.streak > 0) rewardBar.appendChild(el('span', 'streak', `🔥 ${r.streak} in Folge`));
+  const stickers = el('span', 'stickers');
+  for (const s of r.stickers) {
+    const sticker = el('span', 'sticker', s.emoji);
+    sticker.title = s.label;
+    stickers.appendChild(sticker);
+  }
+  rewardBar.appendChild(stickers);
+  if (r.next) rewardBar.appendChild(el('span', 'muted', `noch ${r.next.missing} bis ${r.next.emoji}`));
+}
+
+function renderOpen(open) {
+  openPanel.innerHTML = '';
+  openPanel.hidden = !open.length;
+  if (!open.length) return;
+  const meal = open[0];
+  const date = new Date(meal.date + 'T00:00:00');
+  const isToday = meal.date === toISO(todayLocal());
+  const dayText = isToday ? 'heute' : `am ${date.toLocaleDateString('de-DE', { weekday: 'long' })}, ${formatShort(date)}`;
+
+  openPanel.appendChild(el('div', 'open-count', open.length === 1 ? 'Noch 1 Essen offen' : `Noch ${open.length} Essen offen`));
+  openPanel.appendChild(el('h2', 'open-question', `Wie war das Essen ${dayText}?`));
+  const dish = el('div', 'open-dish');
+  fillDish(dish, meal.dishes);
+  openPanel.appendChild(dish);
+
+  const buttons = el('div', 'open-thumbs');
+  const actions = el('div', 'open-actions');
+  const submit = async (action, after) => {
+    openPanel.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    try {
+      await action();
+      after();
+    } catch (err) {
+      toast(`⚠️ Nicht gespeichert: ${err.message}`);
+      openPanel.querySelectorAll('button').forEach((b) => (b.disabled = false));
+    }
+  };
+  const nextMeal = () => {
+    loadOpen();
+    loadWeek();
+  };
+
+  for (const [rating, label] of [['good', 'gut'], ['neutral', 'mittel'], ['bad', 'nicht gut']]) {
+    const btn = el('button', `open-thumb thumb-${rating}`);
+    btn.append(el('span', 'icon', RATING_ICONS[rating]), el('span', '', label));
+    btn.addEventListener('click', () =>
+      submit(
+        () => api(`/meals/${meal.date}/rating`, 'PUT', { rating }),
+        () => askWhy(meal, rating, nextMeal)
+      )
+    );
+    buttons.appendChild(btn);
+  }
+  const skip = el('button', 'link-btn', 'Nicht gegessen');
+  skip.addEventListener('click', () => submit(() => api(`/meals/${meal.date}/skip`, 'PUT'), nextMeal));
+  const later = el('button', 'link-btn', 'Weiß nicht mehr / später');
+  later.addEventListener('click', () => {
+    postponed.add(meal.date);
+    loadOpen();
+  });
+  actions.append(skip, later);
+  openPanel.append(buttons, actions);
+}
+
+/** Nach der Bewertung (schon gespeichert) optional nach dem Grund fragen. */
+function askWhy(meal, rating, done) {
+  openPanel.innerHTML = '';
+  openPanel.appendChild(el('div', 'open-count', `✅ Gespeichert ${RATING_ICONS[rating]}`));
+  openPanel.appendChild(el('h2', 'open-question', 'Magst du sagen, warum?'));
+  let tags = [];
+  const box = el('div', 'tags');
+  renderTags(box, tags, (next) => (tags = next));
+  const nextBtn = el('button', 'primary-btn', 'Weiter');
+  nextBtn.addEventListener('click', async () => {
+    nextBtn.disabled = true;
+    try {
+      if (tags.length) await api(`/meals/${meal.date}/rating`, 'PUT', { rating, tags });
+      done();
+    } catch (err) {
+      toast(`⚠️ Nicht gespeichert: ${err.message}`);
+      nextBtn.disabled = false;
+    }
+  });
+  openPanel.append(box, nextBtn);
+}
 
 // --- Tabs ---
 document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -300,55 +496,183 @@ function formatMoney(n) {
 }
 
 async function loadStats() {
-  const [budgetRes, statsRes, lastSyncRes, scheduleRes] = await Promise.all([
-    fetch('/api/budget').then((r) => r.json()),
-    fetch('/api/stats').then((r) => r.json()),
-    fetch('/api/sync/last').then((r) => r.json()),
-    fetch('/api/settings/sync-schedule').then((r) => r.json()),
-  ]);
+  let budget, stats, lastSync, schedule, absences;
+  try {
+    [budget, stats, lastSync, schedule, absences] = await Promise.all(
+      ['/budget', '/stats', '/sync/last', '/settings/sync-schedule', '/absences'].map((p) => api(p))
+    );
+  } catch (err) {
+    toast(`⚠️ Elternseite nicht geladen: ${err.message}`);
+    return;
+  }
 
-  document.getElementById('budgetValue').textContent = formatMoney(budgetRes?.balance);
-  document.getElementById('budgetUpdated').textContent = budgetRes?.fetched_at
-    ? `Stand: ${new Date(budgetRes.fetched_at).toLocaleString('de-DE')}`
+  document.getElementById('budgetValue').textContent = formatMoney(budget?.balance);
+  document.getElementById('budgetMeals').textContent =
+    typeof budget?.mealsLeft === 'number'
+      ? `${budget.low ? '⚠️ ' : ''}reicht für etwa ${budget.mealsLeft} Essen zu ${formatMoney(budget.mealPrice)}`
+      : '';
+  document.getElementById('budgetUpdated').textContent = budget?.fetched_at
+    ? `Stand: ${new Date(budget.fetched_at).toLocaleString('de-DE')}`
     : 'noch kein Guthaben-Sync';
+  document.getElementById('budgetWarn').value = budget?.warnBelow ?? 4;
+  renderMonths(budget?.months || []);
+  renderAbsences(absences);
 
-  const s = statsRes;
-  document.getElementById('statsSummary').innerHTML = `
-    <div class="stat-pill"><span class="num">${s.totalDays}</span><span class="lbl">Essen erfasst</span></div>
-    <div class="stat-pill"><span class="num">👍 ${s.good}</span><span class="lbl">gut fanden</span></div>
-    <div class="stat-pill"><span class="num">😐 ${s.neutral}</span><span class="lbl">mittel fanden</span></div>
-    <div class="stat-pill"><span class="num">👎 ${s.bad}</span><span class="lbl">nicht so gut</span></div>
-    <div class="stat-pill"><span class="num">${s.unrated}</span><span class="lbl">unbewertet</span></div>
-  `;
+  const summary = document.getElementById('statsSummary');
+  summary.innerHTML = '';
+  for (const [num, label] of [
+    [stats.totalDays, 'gegessen'],
+    [`👍 ${stats.good}`, 'gut'],
+    [`😐 ${stats.neutral}`, 'mittel'],
+    [`👎 ${stats.bad}`, 'nicht so gut'],
+    [stats.unrated, 'unbewertet'],
+  ]) {
+    const pill = el('div', 'stat-pill');
+    pill.append(el('span', 'num', num), el('span', 'lbl', label));
+    summary.appendChild(pill);
+  }
 
-  renderDishList('mostRepeated', s.mostRepeated, (d) => `${d.occurrences}×`);
-  renderDishList('mostLoved', s.mostLoved, (d) => `👍 ${d.good} · 👎 ${d.bad}`);
-  renderDishList('mostDisliked', s.mostDisliked, (d) => `👍 ${d.good} · 👎 ${d.bad}`);
+  renderGroups(stats.groups);
+  renderDishList('mostRepeated', stats.mostRepeated, (d) => `${d.occurrences}×`);
+  renderDishList('mostLoved', stats.mostLoved, (d) => `👍 ${d.good} · 👎 ${d.bad}`);
+  renderDishList('mostDisliked', stats.mostDisliked, (d) => `👍 ${d.good} · 👎 ${d.bad}`);
+  renderLastSync(lastSync);
 
-  renderLastSync(lastSyncRes);
-
-  if (scheduleRes.custom) {
-    document.getElementById('scheduleWeekday').value = String(scheduleRes.weekday);
+  if (schedule.custom) {
+    document.getElementById('scheduleWeekday').value = String(schedule.weekday);
     document.getElementById('scheduleTime').value =
-      `${String(scheduleRes.hour).padStart(2, '0')}:${String(scheduleRes.minute).padStart(2, '0')}`;
+      `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`;
     document.getElementById('scheduleStatus').textContent = 'Zeitplan aktiv.';
   } else {
     document.getElementById('scheduleStatus').textContent =
-      `Noch kein eigener Zeitplan gesetzt (Standard: ${scheduleRes.cronExpr}).`;
+      `Noch kein eigener Zeitplan gesetzt (Standard: ${schedule.cronExpr}).`;
   }
 }
 
+function renderMonths(months) {
+  const list = document.getElementById('monthCosts');
+  list.innerHTML = '';
+  if (!months.length) list.appendChild(el('li', 'muted', 'Noch keine Preise bekannt'));
+  const max = Math.max(...months.map((m) => m.cost), 1);
+  for (const m of months) {
+    const li = el('li');
+    const label = new Date(`${m.month}-01T00:00:00`).toLocaleDateString('de-DE', { month: 'short', year: '2-digit' });
+    const bar = el('div', 'bar');
+    const fill = el('div', 'bar-fill');
+    fill.style.width = `${(m.cost / max) * 100}%`;
+    bar.appendChild(fill);
+    li.append(el('span', 'bar-label', label), bar, el('span', 'bar-value', `${formatMoney(m.cost)} · ${m.meals} Essen`));
+    list.appendChild(li);
+  }
+}
+
+function renderGroups(groups) {
+  const list = document.getElementById('groupStats');
+  list.innerHTML = '';
+  if (!groups.length) list.appendChild(el('li', 'muted', 'Noch nicht genug Daten'));
+  for (const g of groups) {
+    const sum = g.good + g.neutral + g.bad;
+    const li = el('li');
+    const bar = el('div', 'bar');
+    for (const key of ['good', 'neutral', 'bad']) {
+      if (!g[key]) continue;
+      const part = el('div', `bar-part ${key}`);
+      part.style.width = `${(g[key] / sum) * 100}%`;
+      bar.appendChild(part);
+    }
+    li.append(el('span', 'bar-label', `${g.emoji} ${g.label}`), bar, el('span', 'bar-value', `${g.good} / ${g.neutral} / ${g.bad}`));
+    list.appendChild(li);
+  }
+}
+
+// --- Fehltage ---
+const absenceFrom = document.getElementById('absenceFrom');
+const absenceTo = document.getElementById('absenceTo');
+const absenceStatus = document.getElementById('absenceStatus');
+absenceFrom.value = absenceTo.value = toISO(todayLocal());
+absenceFrom.addEventListener('change', () => {
+  if (absenceTo.value < absenceFrom.value) absenceTo.value = absenceFrom.value;
+});
+
+function renderAbsences({ absences, ordered }) {
+  const byDate = new Map(ordered.map((o) => [o.date, o]));
+  const list = document.getElementById('absenceList');
+  list.innerHTML = '';
+  for (const a of absences) {
+    const date = new Date(a.date + 'T00:00:00');
+    const order = byDate.get(a.date);
+    const li = el('li');
+    const day = `${date.toLocaleDateString('de-DE', { weekday: 'short' })} ${formatShort(date)}`;
+    li.appendChild(el('span', '', order ? `${day} ⚠️ bestellt: ${order.dish}` : `${day} – nichts bestellt`));
+    if (a.sources.includes('manual')) {
+      const remove = el('button', 'link-btn', 'Entfernen');
+      remove.addEventListener('click', async () => {
+        try {
+          await api(`/absences/${a.date}`, 'DELETE');
+          loadStats();
+          loadWeek();
+        } catch (err) {
+          toast(`⚠️ Nicht entfernt: ${err.message}`);
+        }
+      });
+      li.appendChild(remove);
+    } else {
+      li.appendChild(el('span', 'dish-count', 'WebUntis'));
+    }
+    list.appendChild(li);
+  }
+}
+
+document.getElementById('absenceSaveBtn').addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  btn.disabled = true;
+  absenceStatus.className = 'muted';
+  absenceStatus.textContent = 'Prüfe Bestellungen…';
+  try {
+    const { ordered, fresh } = await api('/absences', 'POST', { from: absenceFrom.value, to: absenceTo.value });
+    absenceStatus.innerHTML = '';
+    if (ordered.length) {
+      absenceStatus.className = 'absence-alert';
+      absenceStatus.appendChild(el('div', '', `⚠️ Es ist noch Essen bestellt: ${ordered.map((o) => `${formatShort(new Date(o.date + 'T00:00:00'))} ${o.dish}`).join(', ')}`));
+      absenceStatus.appendChild(makeChooseLink('Jetzt bei meinibs abbestellen ↗'));
+    } else {
+      absenceStatus.textContent = fresh
+        ? '✅ Eingetragen, es ist nichts bestellt.'
+        : 'Eingetragen. Nach dem letzten bekannten Stand ist nichts bestellt.';
+    }
+    if (!fresh) absenceStatus.appendChild(el('div', 'muted', '⚠️ meinibs war nicht erreichbar, bitte dort selbst nachsehen.'));
+    loadStats();
+    loadWeek();
+  } catch (err) {
+    absenceStatus.textContent = `⚠️ ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('budgetWarnBtn').addEventListener('click', async () => {
+  const status = document.getElementById('budgetWarnStatus');
+  try {
+    await api('/settings/budget-warning', 'PUT', { meals: Number(document.getElementById('budgetWarn').value) });
+    status.textContent = 'Gespeichert.';
+  } catch (err) {
+    status.textContent = `⚠️ ${err.message}`;
+  }
+});
+
 function renderDishList(elId, items, countFn) {
-  const el = document.getElementById(elId);
-  el.innerHTML = '';
+  const list = document.getElementById(elId);
+  list.innerHTML = '';
   if (!items || !items.length) {
-    el.innerHTML = '<li><span class="muted">Noch nicht genug Daten</span></li>';
+    const li = el('li');
+    li.appendChild(el('span', 'muted', 'Noch nicht genug Daten'));
+    list.appendChild(li);
     return;
   }
   for (const item of items) {
-    const li = document.createElement('li');
-    li.innerHTML = `<span>${item.name}</span><span class="dish-count">${countFn(item)}</span>`;
-    el.appendChild(li);
+    const li = el('li');
+    li.append(el('span', '', item.name), el('span', 'dish-count', countFn(item)));
+    list.appendChild(li);
   }
 }
 
@@ -368,17 +692,14 @@ syncBtn.addEventListener('click', async () => {
   syncBtn.classList.add('spinning');
   syncBtn.textContent = '🔄 Synchronisiere...';
   try {
-    const res = await fetch('/api/sync', { method: 'POST' });
-    const result = await res.json();
-    if (!result.ok) alert('Sync-Fehler: ' + result.message);
+    await api('/sync', 'POST');
   } catch (err) {
-    alert('Sync-Fehler: ' + err.message);
+    toast('⚠️ Sync-Fehler: ' + err.message);
   } finally {
     syncBtn.disabled = false;
     syncBtn.classList.remove('spinning');
     syncBtn.textContent = '🔄 Jetzt synchronisieren';
-    await loadWeek();
-    await loadStats();
+    await Promise.all([loadWeek(), loadStats(), loadOpen()]);
   }
 });
 
@@ -400,5 +721,20 @@ document.getElementById('scheduleSaveBtn').addEventListener('click', async () =>
   }
 });
 
+// Die App bleibt auf dem Handy oft tagelang offen - beim Zurückkehren auffrischen.
+let shownDay = toISO(todayLocal());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const today = toISO(todayLocal());
+  if (today !== shownDay) {
+    shownDay = today;
+    postponed = new Set();
+    currentMonday = getMonday(todayLocal());
+    loadWeek();
+  }
+  loadOpen();
+});
+
+loadOpen();
 loadWeek();
 fetch('/api/sync/last').then((r) => r.json()).then(renderLastSync);

@@ -1,6 +1,6 @@
 {
   "name": "meinibis-essensplan",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Holt Essenpläne & Bestellungen von meinibs.de ab, speichert sie und lässt dich sie bewerten.",
   "type": "commonjs",
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node src/server.js",
     "sync": "node -e \"require('./src/sync').runSync().then(r=>{console.log(r);process.exit(0)}).catch(e=>{console.error(e);process.exit(1)})\"",
-    "probe": "node scripts/probe.js"
+    "probe": "node scripts/probe.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.3.0",

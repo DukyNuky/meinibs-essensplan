@@ -1,9 +1,21 @@
 # meinibis-essensplan
 
 Holt die Bestellhistorie (Essen) deines Kindes von [meinibs.de](https://meinibs.de/) ab,
-speichert sie lokal, und lässt dich jedes Essen mit 👍/👎 + Kommentar bewerten.
-Erkennt automatisch, wenn ein Gericht sich wiederholt, und zeigt dir dann deine
-letzte Bewertung dazu an.
+speichert sie lokal, und lässt dich jedes Essen mit 👍/😐/👎, Schnellgründen und
+Kommentar bewerten. Erkennt automatisch, wenn ein Gericht sich wiederholt, und
+zeigt dir dann deine letzte Bewertung dazu an.
+
+Außerdem:
+
+- **Nachholen:** Offene Bewertungen der letzten fünf Wochen stehen als große Karte
+  ganz oben, eine nach der anderen. Serien und Sticker belohnen das Dranbleiben.
+- **Tipp beim Bestellen:** Aus den Bewertungen wird je Zutat (Nudeln, Käse, Reis …)
+  gelernt, was gut ankommt, auch für noch nie gegessene Gerichte.
+- **Fehltage:** Ist Matheo abwesend, obwohl Essen bestellt ist, gibt es einen Hinweis
+  zum Abbestellen. Quelle ist WebUntis (über Home Assistant) oder ein Eintrag von
+  Hand unter "Für Eltern".
+- **Guthaben:** reicht noch für wie viele Essen, dazu die Kosten pro Monat.
+- **Benachrichtigungen** über Home Assistant, siehe [`homeassistant/`](homeassistant/README.md).
 
 ## Wichtig: undokumentierte API
 
@@ -32,7 +44,7 @@ Funktioniert grundsätzlich, aber:
    änderbar, falls 3000 schon belegt ist).
 3. Im Tab "📊 Für Eltern" auf "Jetzt synchronisieren" klicken, um die erste
    Bestellhistorie zu holen. Dort lässt sich auch ein automatischer
-   Wochen-Zeitplan (Wochentag + Uhrzeit, z.B. "Sonntag 18:00") einstellen -
+   Zeitplan (täglich oder ein Wochentag, plus Uhrzeit) einstellen -
    überschreibt den Standard aus `SYNC_CRON` in `.env` (alle 4 Stunden) dauerhaft
    in der DB, ganz ohne Neustart.
 
@@ -56,6 +68,8 @@ npm install
 cp .env.example .env   # ausfüllen
 npm start
 ```
+
+Tests: `npm test` und `python3 homeassistant/tests/test_absences.py`.
 
 ## Wenn Gerichte/Guthaben falsch oder leer angezeigt werden
 

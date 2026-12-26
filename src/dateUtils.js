@@ -60,4 +60,14 @@ function weeksBetween(startDate, endDate) {
   return weeks;
 }
 
-module.exports = { isoWeek, isoWeekYear, formatYYYYMMDD, formatISODate, weeksBetween };
+/** Montag und Sonntag einer ISO-Kalenderwoche als YYYY-MM-DD. */
+function isoWeekRange(isoYear, week) {
+  const jan4 = new Date(Date.UTC(isoYear, 0, 4));
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() || 7) - 1) + (week - 1) * 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) };
+}
+
+module.exports = { isoWeekRange, isoWeek, isoWeekYear, formatYYYYMMDD, formatISODate, weeksBetween };
