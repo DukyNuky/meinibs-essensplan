@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setNow, saveDay } = require('./helpers');
 const db = require('../src/db');
-const { lunchDates, storeUntisAbsences, checkAbsences } = require('../src/absences');
+const { lunchDates, storeUntisAbsences, checkAbsences, orderedAbsentDays } = require('../src/absences');
 
 const OPEN = { disableOrdering: false, disableReason: null };
 const WINDOW = { from: '2027-01-01', to: '2027-02-28' };
@@ -26,7 +26,7 @@ test('krank + bestellt ergibt genau einen Hinweis, bis er quittiert ist', async 
   const r = await checkAbsences(refresh);
   assert.equal(r.alert, true);
   assert.match(r.message, /Mi 13\.01\. Rinderbolognese\n• Do 14\.01\. Backfisch\n/);
-  assert.match(r.message, /Bitte abbestellen/);
+  assert.match(r.message, /bis 8 Uhr am Essenstag abbestellen/);
   assert.deepEqual(refreshes, [5]);
   assert.equal((await checkAbsences(refresh)).alert, true);
   db.markAlerted(r.days.map((d) => d.date));
@@ -53,14 +53,19 @@ test('Bestellschluss und veraltete Daten stehen im Text', async () => {
   const r = await checkAbsences(async () => false);
   assert.match(r.message, /Bestellschluss laut meinibs vorbei/);
   assert.match(r.message, /letzte bekannte Stand/);
-  assert.doesNotMatch(r.message, /Bitte abbestellen/);
+  assert.doesNotMatch(r.message, /am Essenstag abbestellen/);
 });
 
-test('nach dem Mittagessen kein Hinweis mehr für heute', async () => {
-  setNow('2027-01-13T14:00:00');
+test('ab 8 Uhr kein Hinweis mehr für heute, wohl aber für morgen', async () => {
   saveDay(db, '2027-01-13', 'Reis', [], OPEN);
-  storeUntisAbsences({ ...WINDOW, absences: [sick('2027-01-13')] });
-  assert.equal((await checkAbsences(refresh)).alert, false);
+  saveDay(db, '2027-01-14', 'Backfisch', [], OPEN);
+  storeUntisAbsences({ ...WINDOW, absences: [sick('2027-01-13', '2027-01-14')] });
+  setNow('2027-01-13T07:59:00');
+  assert.deepEqual((await checkAbsences(refresh)).days.map((d) => d.date), ['2027-01-13', '2027-01-14']);
+  setNow('2027-01-13T08:00:00');
+  assert.deepEqual((await checkAbsences(refresh)).days.map((d) => d.date), ['2027-01-14']);
+  // Auf der Elternseite bleibt heute sichtbar, aber als nicht mehr abbestellbar.
+  assert.deepEqual(orderedAbsentDays().map((d) => d.cancelable), [false, true]);
 });
 
 test('nur Fehlzeiten über Mittag zählen, Wochenenden nie', () => {

@@ -215,7 +215,7 @@
   {
     "id": "essensplan_krankmeldung",
     "alias": "Essensplan: krank gemeldet - Essen abbestellen",
-    "description": "Gibt WebUntis-Abwesenheiten an den Essensplan und meldet einmalig, wenn für Fehltage noch Essen bestellt ist.",
+    "description": "6 bis 8 Uhr (Abbestellfrist): gibt WebUntis-Abwesenheiten an den Essensplan und meldet je Fehltag einmal, wenn noch Essen bestellt ist.",
     "triggers": [
       {
         "trigger": "state",
@@ -223,10 +223,15 @@
       },
       {
         "trigger": "time_pattern",
-        "minutes": "/15"
+        "minutes": "/5"
       }
     ],
     "conditions": [
+      {
+        "condition": "time",
+        "after": "06:00:00",
+        "before": "08:00:00"
+      },
       {
         "condition": "template",
         "value_template": "{{ states('sensor.untis_abwesenheiten') not in ['unknown','unavailable'] and state_attr('sensor.untis_abwesenheiten','von') is not none }}"

@@ -8,7 +8,7 @@ So braucht der Essensplan keinen Zugang zu Home Assistant.
 | Nach dem Essen fragen | 20 min nach Schulschluss, nochmal 19:00, wenn noch offen | Matheos Handy, mit 👍 😐 👎 |
 | Bewertung speichern | Tipp auf einen Knopf | – |
 | Essen bestellen | 17:30, Mo–Do für morgen, sonntags für die Woche | Eltern per Telegram |
-| Krank gemeldet | sobald WebUntis eine Abwesenheit über Mittag zeigt | Eltern per Telegram |
+| Krank gemeldet | 6–8 Uhr, wenn WebUntis eine Abwesenheit über Mittag zeigt | Eltern per Telegram |
 | Guthaben knapp | Unterschreiten der Grenze aus "Für Eltern" | Eltern per Telegram |
 
 ## Dateien
@@ -24,7 +24,8 @@ So braucht der Essensplan keinen Zugang zu Home Assistant.
 
 ## Krankmeldung
 
-Abgefragt wird morgens (5–10 Uhr) alle 5 Minuten, sonst alle 15. Der Hinweis kommt
+Essen muss bis 8 Uhr am selben Tag abbestellt sein. Abgefragt wird deshalb nur von
+6 bis 8 Uhr, alle 5 Minuten (und einmal beim Start). Der Hinweis kommt
 je Fehltag einmal; ist das Essen am Vorabend noch immer bestellt, erinnert die
 Bestell-Automation um 17:30 erneut. Verspätungen ohne Mittagszeit (12:00–13:30)
 lösen nichts aus. Abbestellt wird immer von Hand auf meinibs.de.

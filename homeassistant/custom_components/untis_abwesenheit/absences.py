@@ -2,7 +2,24 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
+
+# Bis 8 Uhr muss das Essen abbestellt sein, danach lohnt die Abfrage nicht mehr.
+POLL_FROM_HOUR = 6
+POLL_UNTIL_HOUR = 8
+POLL_EVERY = timedelta(minutes=5)
+
+
+def next_poll(now: datetime) -> timedelta:
+    """Zeit bis zur nächsten Abfrage: alle 5 min von 6 bis 8, sonst bis 6 Uhr."""
+    start = now.replace(hour=POLL_FROM_HOUR, minute=0, second=0, microsecond=0)
+    end = now.replace(hour=POLL_UNTIL_HOUR, minute=0, second=0, microsecond=0)
+    if start <= now and now + POLL_EVERY < end:
+        return POLL_EVERY
+    if now >= start:
+        start += timedelta(days=1)
+    return max(start - now, timedelta(seconds=5))
 
 
 def _date(value: Any) -> str | None:

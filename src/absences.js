@@ -10,6 +10,8 @@ const { todayInSchoolTimezone, minutesInSchoolTimezone, addDaysISO, weekdayOf, f
 // soll keinen Abbestell-Hinweis auslösen.
 const LUNCH_FROM = 12 * 60;
 const LUNCH_TO = 13 * 60 + 30;
+// Bis dahin muss das Essen für denselben Tag abbestellt sein.
+const CANCEL_UNTIL = 8 * 60;
 
 function toMinutes(time, fallback) {
   const m = String(time ?? '').match(/^(\d{1,2}):(\d{2})$/);
@@ -46,7 +48,16 @@ function orderedAbsentDays() {
   return listDays(from, [...absences.keys()].pop())
     .filter((d) => absences.has(d.date) && d.dishNames.length)
     .reverse()
-    .map((d) => ({ date: d.date, dish: shortDish(d.dishNames[0]), cancelable: d.canChangeOrder }));
+    .map((d) => ({
+      date: d.date,
+      dish: shortDish(d.dishNames[0]),
+      cancelable: d.canChangeOrder && !isTooLate(d.date),
+    }));
+}
+
+/** Für heute ist nach 8 Uhr nichts mehr zu machen. */
+function isTooLate(date) {
+  return date === todayInSchoolTimezone() && minutesInSchoolTimezone() >= CANCEL_UNTIL;
 }
 
 /**
@@ -56,18 +67,19 @@ function orderedAbsentDays() {
 async function checkAbsences(refresh = ensureFresh) {
   const upcoming = db.getAbsences(todayInSchoolTimezone());
   const alerted = db.getAlertedDates();
-  if (![...upcoming.keys()].some((d) => !alerted.has(d))) return { alert: false, days: [], message: null };
+  const relevant = (date) => !alerted.has(date) && !isTooLate(date);
+  if (![...upcoming.keys()].some(relevant)) return { alert: false, days: [], message: null };
 
-  const hasNew = orderedAbsentDays().some((d) => !alerted.has(d.date));
+  const hasNew = orderedAbsentDays().some((d) => relevant(d.date));
   const fresh = await refresh(hasNew ? 5 : 180);
-  const days = orderedAbsentDays().filter((d) => !alerted.has(d.date));
+  const days = orderedAbsentDays().filter((d) => relevant(d.date));
   if (!days.length) return { alert: false, days: [], message: null };
 
   const lines = ['🤒 Matheo ist abwesend gemeldet, aber es ist Essen bestellt:'];
   for (const d of days) {
     lines.push(`• ${formatDayDE(d.date)} ${d.dish}${d.cancelable ? '' : ' (Bestellschluss laut meinibs vorbei)'}`);
   }
-  if (days.some((d) => d.cancelable)) lines.push('\nBitte abbestellen: https://meinibs.de/');
+  if (days.some((d) => d.cancelable)) lines.push('\nBitte bis 8 Uhr am Essenstag abbestellen: https://meinibs.de/');
   if (!fresh) lines.push('\nmeinibs war gerade nicht erreichbar, das ist der letzte bekannte Stand.');
   return { alert: true, days, message: lines.join('\n') };
 }

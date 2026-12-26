@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 from homeassistant.util import dt as dt_util
 
-from .absences import parse_absences
+from .absences import next_poll, parse_absences
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ DAYS_AHEAD = 30
 
 
 class AbsenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Holt die Abwesenheiten, morgens öfter, weil dann der Bestellschluss naht."""
+    """Holt die Abwesenheiten beim Start und dann nur morgens vor der Abbestellfrist."""
 
     def __init__(self, hass: HomeAssistant, student_id: int) -> None:
         super().__init__(
@@ -67,11 +67,12 @@ class AbsenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             None,
         )
         if server is None:
+            self.update_interval = timedelta(minutes=1)
             raise UpdateFailed("WebUntis-Integration ist noch nicht geladen")
         now = dt_util.now()
         start = (now - timedelta(days=DAYS_BACK)).date()
         end = (now + timedelta(days=DAYS_AHEAD)).date()
-        self.update_interval = timedelta(minutes=5 if 5 <= now.hour < 10 else 15)
+        self.update_interval = next_poll(now)
         try:
             response = await self.hass.async_add_executor_job(
                 self._fetch, server, start.strftime("%Y%m%d"), end.strftime("%Y%m%d")

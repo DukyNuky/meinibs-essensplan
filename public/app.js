@@ -603,7 +603,7 @@ function renderAbsences({ absences, ordered }) {
     const order = byDate.get(a.date);
     const li = el('li');
     const day = `${date.toLocaleDateString('de-DE', { weekday: 'short' })} ${formatShort(date)}`;
-    li.appendChild(el('span', '', order ? `${day} ⚠️ bestellt: ${order.dish}` : `${day} – nichts bestellt`));
+    li.appendChild(el('span', '', order ? `${day} ⚠️ bestellt: ${order.dish}${order.cancelable ? '' : ' (Frist vorbei)'}` : `${day} – nichts bestellt`));
     if (a.sources.includes('manual')) {
       const remove = el('button', 'link-btn', 'Entfernen');
       remove.addEventListener('click', async () => {
@@ -634,7 +634,12 @@ document.getElementById('absenceSaveBtn').addEventListener('click', async (event
     if (ordered.length) {
       absenceStatus.className = 'absence-alert';
       absenceStatus.appendChild(el('div', '', `⚠️ Es ist noch Essen bestellt: ${ordered.map((o) => `${formatShort(new Date(o.date + 'T00:00:00'))} ${o.dish}`).join(', ')}`));
-      absenceStatus.appendChild(makeChooseLink('Jetzt bei meinibs abbestellen ↗'));
+      if (ordered.some((o) => o.cancelable)) {
+        absenceStatus.appendChild(el('div', '', 'Abbestellen geht bis 8 Uhr am Essenstag.'));
+        absenceStatus.appendChild(makeChooseLink('Jetzt bei meinibs abbestellen ↗'));
+      } else {
+        absenceStatus.appendChild(el('div', '', 'Die Frist (8 Uhr) ist leider vorbei.'));
+      }
     } else {
       absenceStatus.textContent = fresh
         ? '✅ Eingetragen, es ist nichts bestellt.'
