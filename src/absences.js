@@ -68,20 +68,34 @@ async function checkAbsences(refresh = ensureFresh) {
   const upcoming = db.getAbsences(todayInSchoolTimezone());
   const alerted = db.getAlertedDates();
   const relevant = (date) => !alerted.has(date) && !isTooLate(date);
-  if (![...upcoming.keys()].some(relevant)) return { alert: false, days: [], message: null };
+  if (![...upcoming.keys()].some(relevant)) return { alert: false, days: [], message: null, keyboard: [] };
 
   const hasNew = orderedAbsentDays().some((d) => relevant(d.date));
   const fresh = await refresh(hasNew ? 5 : 180);
   const days = orderedAbsentDays().filter((d) => relevant(d.date));
-  if (!days.length) return { alert: false, days: [], message: null };
+  if (!days.length) return { alert: false, days: [], message: null, keyboard: [] };
 
   const lines = ['🤒 Matheo ist abwesend gemeldet, aber es ist Essen bestellt:'];
   for (const d of days) {
     lines.push(`• ${formatDayDE(d.date)} ${d.dish}${d.cancelable ? '' : ' (Bestellschluss laut meinibs vorbei)'}`);
   }
-  if (days.some((d) => d.cancelable)) lines.push('\nBitte bis 8 Uhr am Essenstag abbestellen: https://meinibs.de/');
+  if (days.some((d) => d.cancelable)) lines.push('\nBitte bis 8 Uhr am Essenstag abbestellen, hier per Knopf oder auf https://meinibs.de/');
   if (!fresh) lines.push('\nmeinibs war gerade nicht erreichbar, das ist der letzte bekannte Stand.');
-  return { alert: true, days, message: lines.join('\n') };
+  return { alert: true, days, message: lines.join('\n'), keyboard: cancelKeyboard(days) };
 }
 
-module.exports = { lunchDates, storeUntisAbsences, checkAbsences, orderedAbsentDays };
+/** Knöpfe für Telegram, eine Zeile je Tag; HA gibt den Befehl an /ha/cancel weiter. */
+function cancelKeyboard(days) {
+  return [
+    ...days
+      .filter((d) => d.cancelable)
+      .map((d) => [[`🚫 ${formatDayDE(d.date)} abbestellen`, `/essen_abbestellen ${d.date}`]]),
+    // Immer dabei, damit Home Assistant nie eine leere Liste an Telegram schickt.
+    [['meinibs öffnen', 'https://meinibs.de/']],
+  ];
+}
+
+/** Dieselben Knöpfe für die abendliche Erinnerung. */
+const pendingCancelKeyboard = () => cancelKeyboard(orderedAbsentDays());
+
+module.exports = { lunchDates, storeUntisAbsences, checkAbsences, orderedAbsentDays, pendingCancelKeyboard, isTooLate };

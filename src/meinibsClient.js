@@ -60,6 +60,18 @@ class MeinibsClient {
     return this._get(`/order_placeholders/${isoYear}/${isoWeek}/1`);
   }
 
+  /**
+   * Storniert eine Bestellung (die meinibs-Seite nutzt dafür ebenfalls GET). Der
+   * Inhalt der Antwort ist nicht dokumentiert - ob es geklappt hat, zeigt danach
+   * getOrderPlaceholders().
+   */
+  async cancelOrder(dateYYYYMMDD, menuLine) {
+    if (!this.token) throw new Error('Nicht eingeloggt - login() zuerst aufrufen.');
+    const path = `/cancel_order/${dateYYYYMMDD}/${encodeURIComponent(menuLine)}`;
+    const res = await this.fetch(`${this.baseUrl}${path}`, { headers: { Authorization: `Bearer ${this.token}` } });
+    if (!res.ok) throw new Error(`GET ${path} fehlgeschlagen: HTTP ${res.status} ${await safeText(res)}`);
+  }
+
   /** Detail-Ansicht eines Tages für eine bestimmte Menülinie. */
   async getMenuDetails(dateYYYYMMDD, menuLine) {
     return this._get(`/menu_details/${dateYYYYMMDD}/${menuLine}`);

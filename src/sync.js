@@ -142,4 +142,4 @@ async function ensureFresh(maxAgeMinutes, sync = runSync) {
   }
 }
 
-module.exports = { runSync, ensureFresh };
+module.exports = { runSync, ensureFresh, createClient };

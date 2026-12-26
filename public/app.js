@@ -699,6 +699,7 @@ function renderAbsences({ absences, ordered }) {
     const li = el('li');
     const day = `${date.toLocaleDateString('de-DE', { weekday: 'short' })} ${formatShort(date)}`;
     li.appendChild(el('span', '', order ? `${day} ⚠️ bestellt: ${order.dish}${order.cancelable ? '' : ' (Frist vorbei)'}` : `${day} – nichts bestellt`));
+    if (order?.cancelable) li.appendChild(cancelButton(a.date));
     if (a.sources.includes('manual')) {
       const remove = el('button', 'link-btn', 'Entfernen');
       remove.addEventListener('click', async () => {
@@ -718,6 +719,37 @@ function renderAbsences({ absences, ordered }) {
   }
 }
 
+/** Erster Tipp fragt nach, erst der zweite bestellt ab (confirm() zeigt die App nicht an). */
+function cancelButton(date) {
+  const btn = el('button', 'cancel-btn', 'Abbestellen');
+  btn.type = 'button';
+  let armed;
+  btn.addEventListener('click', async () => {
+    if (!armed) {
+      btn.textContent = 'Wirklich abbestellen?';
+      armed = setTimeout(() => {
+        armed = null;
+        btn.textContent = 'Abbestellen';
+      }, 5000);
+      return;
+    }
+    clearTimeout(armed);
+    btn.disabled = true;
+    btn.textContent = 'Bestelle ab…';
+    absenceStatus.className = '';
+    try {
+      const { done, message } = await api(`/absences/${date}/cancel`, 'POST');
+      absenceStatus.className = done ? '' : 'absence-alert';
+      absenceStatus.textContent = message;
+    } catch (err) {
+      absenceStatus.textContent = `⚠️ ${err.message}`;
+    }
+    loadStats();
+    loadWeek();
+  });
+  return btn;
+}
+
 document.getElementById('absenceSaveBtn').addEventListener('click', async (event) => {
   const btn = event.currentTarget;
   btn.disabled = true;
@@ -731,7 +763,7 @@ document.getElementById('absenceSaveBtn').addEventListener('click', async (event
       absenceStatus.appendChild(el('div', '', `⚠️ Es ist noch Essen bestellt: ${ordered.map((o) => `${formatShort(new Date(o.date + 'T00:00:00'))} ${o.dish}`).join(', ')}`));
       if (ordered.some((o) => o.cancelable)) {
         absenceStatus.appendChild(el('div', '', 'Abbestellen geht bis 8 Uhr am Essenstag.'));
-        absenceStatus.appendChild(makeChooseLink('Jetzt bei meinibs abbestellen ↗'));
+        absenceStatus.appendChild(el('div', '', 'Tippe unten beim Tag auf „Abbestellen“.'));
       } else {
         absenceStatus.appendChild(el('div', '', 'Die Frist (8 Uhr) ist leider vorbei.'));
       }

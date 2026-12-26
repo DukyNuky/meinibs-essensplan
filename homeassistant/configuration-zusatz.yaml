@@ -23,6 +23,12 @@
     content_type: application/json
     payload: '{{ {"dates": dates} | to_json }}'
     timeout: 15
+  essensplan_abbestellen:
+    url: http://192.168.29.105:8003/api/ha/cancel
+    method: POST
+    content_type: application/json
+    payload: '{{ {"date": date} | to_json }}'
+    timeout: 90
 
 rest:
   - resource: http://192.168.29.105:8003/api/ha

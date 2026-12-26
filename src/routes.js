@@ -6,6 +6,7 @@ const { normalizeDishName } = require('./normalize');
 const insights = require('./insights');
 const absences = require('./absences');
 const parents = require('./parents');
+const { cancelDay } = require('./orders');
 const { splitDish, groupsOf } = require('./ingredients');
 const { runSync, ensureFresh } = require('./sync');
 const scheduler = require('./scheduler');
@@ -177,6 +178,12 @@ router.delete('/absences/:date', (req, res) => {
   res.json({ ok: true });
 });
 
+// Schlägt das Abbestellen fehl, ist das ein normales Ergebnis mit Text (Status 200).
+router.post('/absences/:date/cancel', wrap(async (req, res) => {
+  const result = await cancelDay(req.params.date);
+  res.json({ ok: true, done: result.ok, message: result.message });
+}));
+
 // --- Home Assistant ---
 // Kompakter Stand für Sensoren und Automationen.
 router.get('/ha', (req, res) => {
@@ -207,7 +214,8 @@ router.get('/ha', (req, res) => {
 router.get('/ha/order-reminder', wrap(async (req, res) => {
   const fresh = await ensureFresh(60);
   // Mit veralteten Daten lieber schweigen als an Bestelltes erinnern.
-  res.json({ fresh, message: fresh ? insights.orderReminder() : null });
+  const message = fresh ? insights.orderReminder() : null;
+  res.json({ fresh, message, keyboard: message ? absences.pendingCancelKeyboard() : [] });
 }));
 
 // Abwesenheiten aus WebUntis. Antwortet mit fertigem Text, wenn etwas
@@ -219,6 +227,12 @@ router.post('/ha/absences', wrap(async (req, res) => {
   }
   absences.storeUntisAbsences({ from, to, absences: list.filter((a) => a && typeof a === 'object') });
   res.json(await absences.checkAbsences());
+}));
+
+// Knopf aus Telegram. Bestellt nur Fehltage ab, siehe orders.js.
+router.post('/ha/cancel', wrap(async (req, res) => {
+  if (!isISODate(req.body?.date)) return res.status(400).json({ ok: false, message: 'Ungültiges Datum.' });
+  res.json(await cancelDay(req.body.date));
 }));
 
 router.post('/ha/absences/ack', (req, res) => {

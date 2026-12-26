@@ -206,7 +206,8 @@
             "notify.melanie_patry"
           ],
           "parse_mode": "plain_text",
-          "message": "{{ antwort.content.message }}"
+          "message": "{{ antwort.content.message }}",
+          "inline_keyboard": "{{ antwort.content.keyboard }}"
         }
       }
     ],
@@ -259,7 +260,8 @@
             "notify.melanie_patry"
           ],
           "parse_mode": "plain_text",
-          "message": "{{ antwort.content.message }}"
+          "message": "{{ antwort.content.message }}",
+          "inline_keyboard": "{{ antwort.content.keyboard }}"
         }
       },
       {
@@ -271,6 +273,54 @@
     ],
     "mode": "queued",
     "max": 3
+  },
+  {
+    "id": "essensplan_abbestellen",
+    "alias": "Essensplan: Essen abbestellen (Knopf in Telegram)",
+    "description": "Der Essensplan bestellt nur Fehltage ab, prüft das Ergebnis bei meinibs und liefert den Text.",
+    "triggers": [
+      {
+        "trigger": "event",
+        "event_type": "telegram_callback",
+        "event_data": {
+          "command": "/essen_abbestellen"
+        }
+      }
+    ],
+    "conditions": [
+      {
+        "condition": "template",
+        "value_template": "{{ (trigger.event.data.args | default([], true) | first | default('')) is match('\\d{4}-\\d{2}-\\d{2}$') }}"
+      }
+    ],
+    "actions": [
+      {
+        "action": "telegram_bot.answer_callback_query",
+        "data": {
+          "callback_query_id": "{{ trigger.event.data.id }}",
+          "message": "Wird bei meinibs abbestellt …"
+        },
+        "continue_on_error": true
+      },
+      {
+        "action": "rest_command.essensplan_abbestellen",
+        "data": {
+          "date": "{{ trigger.event.data.args[0] }}"
+        },
+        "response_variable": "antwort",
+        "continue_on_error": true
+      },
+      {
+        "action": "telegram_bot.send_message",
+        "data": {
+          "entity_id": "{% set andy, mel = 'notify.telegram_bot_1740558191_139632159', 'notify.melanie_patry' %}{{ [andy, mel] if antwort is defined and antwort.status == 200 and antwort.content.cancelled else [andy if trigger.event.data.chat_id == 139632159 else mel] }}",
+          "parse_mode": "plain_text",
+          "message": "{% if antwort is defined and antwort.status == 200 %}{{ antwort.content.message }}{% if antwort.content.cancelled %} (von {{ trigger.event.data.from_first | default('Telegram', true) }}){% endif %}{% else %}⚠️ Der Essensplan antwortet nicht. Bitte selbst auf https://meinibs.de/ abbestellen.{% endif %}"
+        }
+      }
+    ],
+    "mode": "queued",
+    "max": 5
   },
   {
     "id": "essensplan_guthaben",
