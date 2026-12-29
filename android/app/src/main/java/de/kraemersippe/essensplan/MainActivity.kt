@@ -24,8 +24,8 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 /**
  * Huelle um die selbst gehostete Essensplan-Webapp: laedt die eingestellte
- * Server-Adresse in einem WebView, kann per Wischen neu laden und sich selbst
- * ueber GitHub-Releases aktualisieren.
+ * Server-Adresse in einem WebView, kann per Wischen neu laden und meldet neue
+ * Versionen aus den GitHub-Releases.
  */
 class MainActivity : AppCompatActivity() {
 

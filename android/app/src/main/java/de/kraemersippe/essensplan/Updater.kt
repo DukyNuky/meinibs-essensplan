@@ -1,21 +1,22 @@
 package de.kraemersippe.essensplan
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Holt die neueste Version aus den GitHub-Releases des Repos und bietet sie
- * zur Installation an. Das Repo ist oeffentlich, es wird kein Token gebraucht.
+ * Schaut in den GitHub-Releases des Repos nach einer neuen Version und oeffnet den
+ * Download auf Wunsch im Browser. Das Repo ist oeffentlich, es wird kein Token gebraucht.
+ *
+ * Bewusst ohne eigene Installation: Eine App, die ihren Inhalt als Webseite laedt und
+ * zugleich Apps installieren darf, haelt Play Protect fuer schaedlich.
  */
 object Updater {
 
@@ -74,95 +75,18 @@ object Updater {
         AlertDialog.Builder(activity)
             .setTitle(R.string.update_title)
             .setMessage(activity.getString(R.string.update_body, version, BuildConfig.VERSION_NAME, notes))
-            .setPositiveButton(R.string.update_download) { _, _ -> download(activity, version, apkUrl) }
+            .setPositiveButton(R.string.update_download) { _, _ -> openDownload(activity, apkUrl) }
             .setNegativeButton(R.string.update_later, null)
             .show()
     }
 
-    private fun download(activity: Activity, version: String, apkUrl: String) {
-        val progress = infoDialog(activity, activity.getString(R.string.update_downloading))
-
-        Thread {
-            try {
-                val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
-                // Alte Downloads wegraeumen, damit der Cache nicht zulaeuft.
-                dir.listFiles()?.forEach { it.delete() }
-                val target = File(dir, "essensplan-$version.apk")
-
-                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", USER_AGENT)
-                    connectTimeout = 15000
-                    readTimeout = 60000
-                    instanceFollowRedirects = true
-                }
-                val total = conn.contentLengthLong
-                conn.inputStream.use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var done = 0L
-                        var lastPercent = -1
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            done += read
-                            if (total > 0) {
-                                val percent = (done * 100 / total).toInt()
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    main.post {
-                                        progress.setMessage(
-                                            activity.getString(R.string.update_downloading) + "  $percent %"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                conn.disconnect()
-
-                main.post {
-                    progress.dismiss()
-                    if (!activity.isFinishing) install(activity, target)
-                }
-            } catch (e: Exception) {
-                main.post {
-                    progress.dismiss()
-                    if (!activity.isFinishing) {
-                        alert(activity, activity.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName))
-                    }
-                }
-            }
-        }.start()
-    }
-
-    private fun install(activity: Activity, apk: File) {
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            // Android verlangt die Freigabe "Unbekannte Apps installieren" pro App.
-            AlertDialog.Builder(activity)
-                .setMessage(R.string.update_install_permission)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    runCatching {
-                        activity.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:${activity.packageName}")
-                            )
-                        )
-                    }
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-            return
+    /** Laden und Installieren uebernimmt der Browser, die App selbst darf nichts installieren. */
+    private fun openDownload(activity: Activity, apkUrl: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+        } catch (e: ActivityNotFoundException) {
+            alert(activity, activity.getString(R.string.update_no_browser))
         }
-
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        activity.startActivity(intent)
     }
 
     private fun httpGetText(url: String): String {

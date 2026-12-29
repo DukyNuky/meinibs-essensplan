@@ -114,9 +114,11 @@ Die App bringt mit:
   gegengeprüft), später über das ⋮-Menü oben rechts änderbar.
 - **Wischen zum Neuladen** und eine verständliche Fehlerseite, wenn der Server
   mal nicht erreichbar ist.
-- **Selbst-Update**: Die App fragt beim Start (und auf Wunsch über das Menü) das
-  neueste GitHub-Release dieses Repos ab, lädt das APK herunter und startet die
-  Installation.
+- **Hinweis auf Updates**: Die App fragt beim Start (und auf Wunsch über das Menü)
+  das neueste GitHub-Release dieses Repos ab und öffnet den Download im Browser.
+  Selbst installieren darf sie seit 1.2.0 bewusst nicht mehr: Eine App, die ihren
+  Inhalt als Webseite lädt und zugleich Apps installieren darf, stuft Play Protect
+  als schädlich ein.
 - Externe Links (z.B. "Guthaben aufladen") öffnen im richtigen Browser.
 
 Mindestens Android 8.0 (API 26).
