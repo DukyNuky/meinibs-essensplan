@@ -4,8 +4,8 @@ const crypto = require('node:crypto');
 const db = require('./db');
 
 // Elternbereich: offen auf den eingetragenen Elternhandys (Modellkennung im
-// User-Agent) und auf Geräten, an denen einmal die PIN eingegeben wurde. Solange
-// keine PIN gesetzt ist, bleibt er überall offen - so sperrt sich niemand aus.
+// User-Agent) und auf Geräten, an denen einmal die PIN eingegeben wurde. Nur solange
+// weder Handy noch PIN eingetragen sind, ist er überall offen (erste Einrichtung).
 // Das hält ein neugieriges Kind ab, ist aber kein Schutz gegen gefälschte Kennungen.
 
 const COOKIE = 'eltern';
@@ -77,7 +77,7 @@ function hasCookie(req) {
   return !!m && safeEqual(m[1], cookieValue());
 }
 
-const isParent = (req) => !pinIsSet() || knownDevice(req) || hasCookie(req);
+const isParent = (req) => (!pinIsSet() && !getDevices().length) || knownDevice(req) || hasCookie(req);
 
 function remember(res) {
   res.cookie(COOKIE, cookieValue(), { httpOnly: true, sameSite: 'lax', maxAge: COOKIE_MAX_AGE_MS });
@@ -94,9 +94,10 @@ function setPin(pin) {
 
 /** Liefert null bei richtiger PIN, sonst die Fehlermeldung. */
 function checkPin(pin) {
+  if (!pinIsSet()) return 'Es gibt noch keine PIN. Festlegen geht auf einem Elternhandy unter „Für Eltern“.';
   if (Date.now() < lockedUntil) return 'Zu viele Versuche. Bitte in ein paar Minuten noch mal.';
-  const [salt, hash] = (db.getSetting('parent_pin') || '').split(':');
-  if (hash && isValidPin(pin) && safeEqual(crypto.scryptSync(pin, salt, 32).toString('hex'), hash)) {
+  const [salt, hash] = db.getSetting('parent_pin').split(':');
+  if (isValidPin(pin) && safeEqual(crypto.scryptSync(pin, salt, 32).toString('hex'), hash)) {
     failures = 0;
     return null;
   }

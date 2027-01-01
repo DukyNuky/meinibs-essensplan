@@ -36,15 +36,31 @@ async function call(path, { ua = KID, method = 'GET', body, cookie } = {}) {
 const setPin = (pin, opts) => call('/parent/pin', { method: 'PUT', body: { pin }, ...opts });
 const login = (pin) => call('/parent/login', { method: 'POST', body: { pin } });
 
-test('ohne PIN bleibt der Elternbereich offen', async () => {
+test('ohne Handy und PIN ist der Elternbereich offen', async () => {
   assert.equal((await call('/parent')).body.parent, true);
   assert.equal((await call('/stats')).status, 200);
+});
+
+test('eingetragene Handys sperren alle anderen auch ohne PIN', async () => {
+  const parent = { ua: app('CPH2581') };
+  await call('/parent/devices', { method: 'PUT', body: { devices: [{ model: 'CPH2581' }] }, ...parent });
+  assert.equal((await call('/stats', parent)).status, 200);
+  assert.deepEqual((await call('/parent')).body, { parent: false });
+  assert.equal((await call('/stats')).status, 401);
+  assert.equal((await setPin('2468')).status, 401);
+  const res = await login('2468');
+  assert.equal(res.status, 403);
+  assert.match(res.body.message, /noch keine PIN/);
+  assert.equal(res.cookie, undefined);
+  assert.equal((await call('/ha')).status, 200);
+  await setPin('2468', parent);
+  assert.equal((await login('2468')).status, 200);
 });
 
 test('mit PIN: Elternhandys offen, andere gesperrt, Kind- und HA-Wege frei', async () => {
   const devices = [{ model: 'CPH2581', name: 'OnePlus 12' }, { model: '24069PC21G' }];
   assert.equal((await call('/parent/devices', { method: 'PUT', body: { devices } })).status, 200);
-  await setPin('2468');
+  await setPin('2468', { ua: app('CPH2581') });
   for (const ua of [app('CPH2581'), wv('CPH2581'), app('24069PC21G')]) {
     assert.equal((await call('/stats', { ua })).status, 200, ua);
   }

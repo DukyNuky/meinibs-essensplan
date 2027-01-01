@@ -512,9 +512,10 @@ async function loadParent() {
 }
 
 function renderParent({ pinSet, model, byDevice, devices }) {
-  document.getElementById('parentInfo').textContent = pinSet
-    ? 'Offen auf diesen Handys, überall sonst mit PIN:'
-    : '⚠️ Noch keine PIN gesetzt, deshalb sieht jeder diesen Bereich. Ohne PIN offen sind danach nur diese Handys:';
+  let info = 'Offen auf diesen Handys, überall sonst mit PIN:';
+  if (!devices.length && !pinSet) info = '⚠️ Weder Handy noch PIN eingetragen, deshalb sieht jeder diesen Bereich.';
+  else if (!pinSet) info = 'Nur auf diesen Handys sichtbar. Mit einer PIN geht es auch auf anderen Geräten:';
+  document.getElementById('parentInfo').textContent = info;
   const list = document.getElementById('parentDevices');
   list.innerHTML = '';
   if (!devices.length) list.appendChild(el('li', 'muted', 'Noch kein Handy eingetragen'));

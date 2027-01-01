@@ -15,9 +15,10 @@ Außerdem:
   und einen Knopf zum Abbestellen. Quelle ist WebUntis (über Home Assistant) oder ein
   Eintrag von Hand unter "Für Eltern".
 - **Guthaben:** reicht noch für wie viele Essen, dazu die Kosten pro Monat.
-- **Elternbereich:** Sobald dort eine PIN gesetzt ist, sehen "Für Eltern" nur noch die
+- **Elternbereich:** Sobald dort ein Handy eingetragen ist, sehen "Für Eltern" nur noch die
   eingetragenen Handys (die App ab 1.1.0 schickt ihr Modell mit). Alle anderen Geräte
-  zeigen ein 🔒 und fragen einmalig nach der PIN. Hält neugierige Kinder ab, mehr nicht.
+  zeigen ein 🔒 und fragen einmalig nach der PIN, falls eine gesetzt ist. Hält neugierige
+  Kinder ab, mehr nicht.
 - **Benachrichtigungen** über Home Assistant, siehe [`homeassistant/`](homeassistant/README.md).
 
 ## Wichtig: undokumentierte API
