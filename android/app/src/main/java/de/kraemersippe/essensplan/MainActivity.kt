@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.View
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -119,7 +120,19 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest,
                 error: WebResourceError
             ) {
-                if (!request.isForMainFrame) return
+                if (request.isForMainFrame) fail()
+            }
+
+            // Ausserhalb des Heimnetzes zeigt der Name auf einen Server, der nur 503 antwortet.
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                if (request.isForMainFrame && errorResponse.statusCode >= 500) fail()
+            }
+
+            private fun fail() {
                 loadFailed = true
                 swipe.isRefreshing = false
                 showError()

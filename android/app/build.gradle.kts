@@ -24,7 +24,7 @@ android {
         versionName = appVersionName
 
         // Gilt, bis im Menue eine andere Adresse eingetragen wird
-        buildConfigField("String", "SERVER", "\"http://192.168.29.105:8003\"")
+        buildConfigField("String", "SERVER", "\"https://schulessen.kraemersippe.de\"")
         // Quelle fuer die In-App-Updates
         buildConfigField("String", "UPDATE_REPO", "\"DukyNuky/meinibs-essensplan\"")
     }

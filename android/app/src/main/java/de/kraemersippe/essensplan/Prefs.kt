@@ -9,19 +9,17 @@ object Prefs {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun serverUrl(ctx: Context): String? = prefs(ctx).getString(KEY_URL, null) ?: BuildConfig.SERVER
+    /** Bis 1.2 ging es unverschluesselt; so eine gemerkte Adresse weicht der eingebauten. */
+    fun serverUrl(ctx: Context): String? =
+        prefs(ctx).getString(KEY_URL, null)?.takeIf { it.startsWith("https://", true) } ?: BuildConfig.SERVER
 
     fun setServerUrl(ctx: Context, url: String) {
         prefs(ctx).edit().putString(KEY_URL, url).apply()
     }
 
-    /** "192.168.1.20:3000" wird zu "http://192.168.1.20:3000"; Slash am Ende faellt weg. */
+    /** "essensplan.example.de" wird zu "https://essensplan.example.de"; Slash am Ende faellt weg. */
     fun normalize(raw: String): String {
-        var url = raw.trim()
-        if (url.isEmpty()) return url
-        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
-            url = "http://$url"
-        }
-        return url.trimEnd('/')
+        val host = raw.trim().replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").trimEnd('/')
+        return if (host.isEmpty()) "" else "https://$host"
     }
 }
