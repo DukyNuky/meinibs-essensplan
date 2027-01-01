@@ -1,7 +1,6 @@
 package de.kraemersippe.essensplan
 
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     private var serverUrl: String? = null
     private var loadFailed = false
+    private var wrongServer = false
 
     private val setup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val url = Prefs.serverUrl(this)
@@ -106,10 +106,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                loadFailed = false
-            }
-
             override fun onPageFinished(view: WebView, url: String) {
                 swipe.isRefreshing = false
                 if (!loadFailed) showContent()
@@ -129,7 +125,9 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest,
                 errorResponse: WebResourceResponse
             ) {
-                if (request.isForMainFrame && errorResponse.statusCode >= 500) fail()
+                if (!request.isForMainFrame || errorResponse.statusCode < 500) return
+                wrongServer = true
+                fail()
             }
 
             private fun fail() {
@@ -142,8 +140,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun load() {
         val url = serverUrl ?: return openSetup()
+        if (wrongServer) return restart()
         loadFailed = false
         web.loadUrl(url)
+    }
+
+    /**
+     * Der WebView merkt sich Adresse und Verbindung zum falschen Server und fragt ihn
+     * nach dem Heimkommen einfach weiter. Das vergisst er nur mit einem neuen Prozess.
+     */
+    private fun restart() {
+        startActivity(Intent.makeRestartActivityTask(componentName))
+        Runtime.getRuntime().exit(0)
     }
 
     private fun showContent() {
